@@ -5,6 +5,14 @@ import { fetchWithCache, invalidateCache } from '@/lib/cache';
 import { motion, AnimatePresence } from 'framer-motion';
 import { togglePinItem, isItemPinned } from '@/lib/pinned';
 import { parseTaskMeta, serializeDescriptionWithMeta } from '@/lib/taskMeta';
+import { loadSystemData } from '@/lib/systemStore';
+import {
+  CHECKLIST_PROGRESS_STORE_KEY,
+  ChecklistProgressMap,
+  formatChecklistFrequency,
+  parseChecklistTarget,
+  resolveItemMonthCount,
+} from '@/lib/checklistMeta';
 import {
   HiOutlineSearch,
   HiOutlineX,
@@ -315,7 +323,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     try {
       // Use cached lightweight snapshot of the user's data with 2-minute TTL
       // This loads all lightweight entries once and performs 100% accent-insensitive matching client-side
-      const resultsData = await fetchWithCache('search_global_dataset_v4', async () => {
+      const resultsData = await fetchWithCache('search_global_dataset_v5', async () => {
         const [nts, rem, tsk, dbt, vlt, shp, prj, chk, rec, fin, plt, bkmRes, ldsRes] = await Promise.all([
           supabase.from('notes').select('id, title, category, content, created_at').order('created_at', { ascending: false }).limit(200),
           supabase.from('reminders').select('*').order('created_at', { ascending: false }).limit(200),
@@ -324,7 +332,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
           supabase.from('vault_items').select('id, title, category, created_at').order('created_at', { ascending: false }).limit(200),
           supabase.from('shopping_list').select('id, name, location, price, bought, created_at').order('created_at', { ascending: false }).limit(200),
           supabase.from('creative_projects').select('id, name, description, category, status, emoji, created_at').order('created_at', { ascending: false }).limit(200),
-          supabase.from('monthly_checklist_items').select('id, title, category, created_at').order('created_at', { ascending: false }).limit(200),
+          supabase.from('monthly_checklist_items').select('id, title, category, created_at').eq('active', true).order('created_at', { ascending: false }).limit(200),
           supabase.from('recipes').select('id, name, description, category, emoji, created_at').order('created_at', { ascending: false }).limit(200),
           supabase.from('finance_expenses').select('id, concept, amount, category, created_at').order('created_at', { ascending: false }).limit(200),
           supabase.from('plants').select('id, nickname, species, location, notes, emoji, created_at').order('created_at', { ascending: false }).limit(200),
@@ -446,9 +454,11 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       });
 
       chk.data?.forEach(c => {
-        const match = !termNorm || normalize(c.title).includes(termNorm) || normalize(c.category).includes(termNorm);
+        const target = parseChecklistTarget(c);
+        const freqLabel = formatChecklistFrequency(target);
+        const match = !termNorm || normalize(c.title).includes(termNorm) || normalize(freqLabel).includes(termNorm);
         if (match) {
-          push({ id: c.id, type: 'checklist', title: c.title, subtitle: c.category, path: '/admin/panel/checklist', icon: TYPE_META.checklist.icon, categoryLabel: TYPE_META.checklist.label, badgeColor: TYPE_META.checklist.color, rawTitle: c.title });
+          push({ id: c.id, type: 'checklist', title: c.title, subtitle: `Checklist mensual · ${freqLabel}`, path: '/admin/panel/checklist', icon: TYPE_META.checklist.icon, categoryLabel: TYPE_META.checklist.label, badgeColor: TYPE_META.checklist.color, rawTitle: c.title });
         }
       });
 
@@ -594,8 +604,9 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
     try {
       // Fetch database snapshot for context (vault secret content is never requested or transmitted)
-      const aiContextData = await fetchWithCache('ai_db_snapshot_v4', async () => {
-        const [exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, rec, plt, bkm, sal, lds] = await Promise.all([
+      const currentMonthYear = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+      const aiContextData = await fetchWithCache('ai_db_snapshot_v5', async () => {
+        const [exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, plt, bkm, sal, lds] = await Promise.all([
           supabase.from('finance_expenses').select('amount, category, concept, created_at').order('created_at', { ascending: false }).limit(25),
           supabase.from('tasks').select('title, description, priority, completed, due_date').order('created_at', { ascending: false }).limit(25),
           supabase.from('debts').select('*').order('created_at', { ascending: false }).limit(40),
@@ -604,17 +615,19 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
           supabase.from('reminders').select('*').order('created_at', { ascending: false }).limit(25),
           supabase.from('notes').select('title, category, content').order('created_at', { ascending: false }).limit(25),
           supabase.from('creative_projects').select('name, category, status, description').limit(25),
-          supabase.from('monthly_checklist_items').select('title, category').limit(25),
+          supabase.from('monthly_checklist_items').select('id, title, category').eq('active', true).limit(40),
+          supabase.from('monthly_checklist_logs').select('item_id, completed').eq('month_year', currentMonthYear),
+          loadSystemData<ChecklistProgressMap>(CHECKLIST_PROGRESS_STORE_KEY, {}),
           supabase.from('recipes').select('name, category, ingredients, description').limit(25),
           supabase.from('plants').select('nickname, species, location, watering_frequency_days, last_watered_at').limit(25),
           supabase.from('bookmarks').select('title, url, category').limit(25),
           supabase.from('finance_salary').select('amount').limit(1),
           supabase.from('public_leads').select('full_name, company, service_interest, status, source, created_at').order('created_at', { ascending: false }).limit(20),
         ]);
-        return { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, rec, plt, bkm, sal, lds };
+        return { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, plt, bkm, sal, lds };
       }, 3 * 60 * 1000);
 
-      const { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, rec, plt, bkm, sal, lds } = aiContextData;
+      const { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, plt, bkm, sal, lds } = aiContextData;
 
       const salaryAmount = sal.data?.[0]?.amount || 0;
 
@@ -669,8 +682,13 @@ ${nts.data?.filter(n => !n.category?.startsWith('Fitness_Routine_Data:') && !n.c
 🛒 LISTA DE COMPRAS:
 ${shp.data?.map(s => `- [${s.bought ? 'Comprado' : 'Por comprar'}] ${s.name}${s.location ? ` @ ${s.location}` : ''}`).join('\n') || 'Ninguno'}
 
-📋 CHECKLIST MENSUAL:
-${chk.data?.map(c => `- ${c.title} [${c.category}]`).join('\n') || 'Ninguno'}
+📋 CHECKLIST MENSUAL (${currentMonthYear}):
+${chk.data?.map((c: any) => {
+  const target = parseChecklistTarget(c);
+  const logDone = chkLogs?.data?.find((l: any) => l.item_id === c.id)?.completed;
+  const doneCount = resolveItemMonthCount(c.id, currentMonthYear, target, chkProg || {}, logDone);
+  return `- [${doneCount >= target ? 'Completado' : 'En progreso'}] ${c.title} (${doneCount}/${target} repeticiones este mes)`;
+}).join('\n') || 'Ninguno'}
 
 🪴 MIS PLANTAS:
 ${plt.data?.map(p => `- ${p.nickname} (${p.species}) en ${p.location || 'Sin ubicación'}. Riego: cada ${p.watering_frequency_days} días. Último riego: ${p.last_watered_at || 'Sin fecha'}`).join('\n') || 'Ninguno'}

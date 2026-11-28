@@ -151,7 +151,7 @@ export default function Login() {
               <HiOutlineArrowLeft className="text-sm" />
               <span>Volver al sitio público</span>
             </Link>
-            <span className="font-mono text-[10px] text-[#737b89]">v10.1.0</span>
+            <span className="font-mono text-[10px] text-[#737b89]">v10.2.0</span>
           </div>
         </div>
       </div>

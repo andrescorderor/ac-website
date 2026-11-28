@@ -163,6 +163,7 @@ export default function DashboardHome() {
         plantsRes,
         bookmarksRes,
         leadsRes,
+        checklistRes,
       ] = await Promise.all([
         typesPresent.has('task') ? supabase.from('tasks').select('id, completed') : Promise.resolve({ data: [] }),
         typesPresent.has('debt') ? supabase.from('debts').select('id, settled') : Promise.resolve({ data: [] }),
@@ -175,6 +176,9 @@ export default function DashboardHome() {
         typesPresent.has('plant') ? supabase.from('plants').select('id') : Promise.resolve({ data: [] }),
         typesPresent.has('bookmark') ? supabase.from('bookmarks').select('id') : Promise.resolve({ data: [] }),
         typesPresent.has('lead') ? supabase.from('public_leads').select('id') : Promise.resolve({ data: [] }),
+        typesPresent.has('checklist')
+          ? supabase.from('monthly_checklist_items').select('id').eq('active', true)
+          : Promise.resolve({ data: [] }),
       ]);
 
       const activeTaskIds = new Set((tasksRes.data as any[])?.filter((t) => !t.completed).map((t) => t.id) || []);
@@ -189,6 +193,7 @@ export default function DashboardHome() {
       const existingPlantIds = new Set((plantsRes.data as any[])?.map((p) => p.id) || []);
       const existingBookmarkIds = new Set((bookmarksRes.data as any[])?.map((b) => b.id) || []);
       const existingLeadIds = new Set((leadsRes.data as any[])?.map((l) => l.id) || []);
+      const existingChecklistIds = new Set((checklistRes.data as any[])?.map((c) => c.id) || []);
 
       const validPinned: PinnedItem[] = [];
       const invalidIds: string[] = [];
@@ -228,6 +233,9 @@ export default function DashboardHome() {
             break;
           case 'lead':
             isAlive = existingLeadIds.has(item.id);
+            break;
+          case 'checklist':
+            isAlive = existingChecklistIds.has(item.id);
             break;
         }
 

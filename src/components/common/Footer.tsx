@@ -71,8 +71,8 @@ export default function Footer() {
         <span>© {new Date().getFullYear()} Andrés Cordero</span>
         <span>
           {spanish
-            ? 'DE LA IDEA A PRODUCCIÓN · LEÓN, MX · BUILD v10.1.0'
-            : 'IDEA TO PRODUCTION · LEÓN, MX · BUILD v10.1.0'}
+            ? 'DE LA IDEA A PRODUCCIÓN · LEÓN, MX · BUILD v10.2.0'
+            : 'IDEA TO PRODUCTION · LEÓN, MX · BUILD v10.2.0'}
         </span>
         <a href="#top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
           {spanish ? 'VOLVER ARRIBA' : 'BACK TO TOP'} <HiOutlineArrowUpRight />
