@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/ac-website-icon.svg" alt="Logo" width="100" />
   
-  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.0.0) 🔍✨
+  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.1.0) 🔍✨
   
   **Welcome to my personal ecosystem: a professional portfolio and a custom productivity hub.**  
   Built with UX/UI best practices, premium design, and a focus on mobile-first efficiency.
@@ -16,11 +16,15 @@
 
 ---
 
-## 🚀 Overview (Version 10.0.0)
+## 🚀 Overview (Version 10.1.0)
 
 This repository hosts a dual-purpose platform:
 1. **Professional Portfolio & Organic Acquisition Engine:** An interactive technical CV & automated B2B lead-generation hub featuring programmatic SEO service/location pages, technical guides, static HTML prerendering, interactive diagnostic/estimator/QA tools, a zero-cost guided scope assistant, and IndexNow auto-indexing.
-2. **Personal Panel PWA (v10.0.0):** An executive personal operating system featuring:
+2. **Personal Panel PWA (v10.1.0):** An executive personal operating system featuring:
+   * **Rediseño del Workspace Personal Estilo Jira / Linear (`v10.1.0`):**
+     * **Primitivas y Sistema de Superficies Compartidas (`WorkspacePrimitives.tsx`, `admin-workspace.css`):** Componentes reutilizables `WorkspaceHeader`, `MetricStrip` (4 y 5 columnas responsivas), `MetricItem`, `FilterToolbar`, `StatusPill`, `EmptyState` y `ViewSwitcher` (`Tablero | Lista`), junto con variables bimodales `#admin-workspace` (`--admin-canvas`, `--admin-surface`, `--admin-line`, `--admin-accent` `#315efb` / `#8ba3ff`) y armonización global de `.surface-card` y `.surface-panel` en los 20 módulos.
+     * **Shell Colapsable y Barra Superior de Workspace (`DashboardLayout.tsx`, `Login.tsx`):** Barra lateral colapsable en escritorio (`w-[76px]` ↔ `w-72`, persistida en `localStorage` con `try/catch`), migas de pan `Workspace / <Módulo>`, botón primario compacto `+ Crear`, monograma `AC`, drawer móvil accesible (`Escape`, `safe-area-inset`, `z-[70]`) y pantalla de acceso homologada.
+     * **Centro de Mando y Tablero Kanban en CRM (`DashboardHome.tsx`, `Leads.tsx`):** `MetricStrip` de 5 señales clave (incluyendo `Prospectos nuevos`), `Mi Día Accionable` con `StatusPill` y nueva vista **Tablero Kanban de 5 columnas** (`Nuevo → Contactado → En propuesta → Ganado → Descartado`) alternable con **Lista** en `/admin/panel/leads`.
    * **Motor Orgánico y Automatizado de Captación de Clientes + Mini-CRM (`v10.0.0`):**
      * **Atracción Orgánica y Pre-renderizado Estático (`ServiceLandingPage.tsx`, `GuidePage.tsx`, `scripts/prerender-seo.mjs`, `.github/workflows/indexnow.yml`):** 4 páginas SEO dedicadas (`/servicios/desarrollo-software-ia`, `/servicios/digitalizacion-procesos`, `/servicios/pruebas-qa`, `/servicios/leon-guanajuato`), 3 guías técnicas evergreen (`/guias/*`) con `Article`/`Service` JSON-LD, snapshots HTML estáticos generados en cada build y auto-indexación **IndexNow** gratuita al desplegar a `production`.
      * **Herramientas Interactivas de Calificación (`DiagnosticHubPage.tsx` — `/diagnostico`):** Diagnóstico de Madurez Digital/Procesos (score 0–100 + ahorro estimado en horas), Estimador de Alcance y Fases (roadmap visual) y Checklist de Preparación QA — conectados a captura automática de prospectos y WhatsApp prellenado.
@@ -233,9 +237,9 @@ The productivity hub is a mobile-optimized private dashboard with 12 specialized
 
 ---
 
-## ✨ Design System & Master UX Specs (v4.10.0)
+## ✨ Design System & Master UX Specs (v10.1.0)
 
-*   🏷️ **Automatic Commit-Based Versioning (`v4.10.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
+*   🏷️ **Automatic Commit-Based Versioning (`v10.1.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
 *   📌 **Sincronización Inteligente de Elementos Fijados:** Los elementos completados o eliminados (tareas terminadas, deudas liquidadas, compras realizadas o registros borrados) se purgan automáticamente de los elementos fijados tanto en Supabase como en la vista de inicio, y la navegación dirige con precisión a sus respectivos módulos sin forzar modales.
 *   📲 **Soporte Apple Web Push en Segundo Plano (iOS / Móvil):** Arquitectura VAPID con suscripción automática del dispositivo y despacho de notificaciones Push diarias a las 08:00 AM para tareas vencidas, riegos de plantas y eventos.
 *   🕒 **Historial de Compras por Producto de Mandado:** Registro y consulta de fechas históricas de compra por cada producto del mandado quincenal e insumos con acceso directo junto a las acciones de editar y eliminar.

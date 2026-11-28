@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  HiOutlineBriefcase,
   HiOutlineSearch,
   HiOutlinePlus,
   HiOutlineMail,
@@ -28,16 +27,25 @@ import {
 import { useToast } from '@/components/common/ToastContext';
 import CustomSelect from '@/components/common/CustomSelect';
 import { useAccessibleModal } from '@/components/common/modals/Modal';
+import {
+  EmptyState,
+  FilterToolbar,
+  MetricItem,
+  MetricStrip,
+  StatusPill,
+  ViewSwitcher,
+  WorkspaceHeader,
+} from '@/components/admin/ui/WorkspacePrimitives';
 
 const normalize = (s: string | null | undefined) =>
   (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-const STATUS_OPTIONS: { value: LeadStatus; label: string }[] = [
-  { value: 'nuevo', label: 'Nuevo' },
-  { value: 'contactado', label: 'Contactado' },
-  { value: 'en_propuesta', label: 'En propuesta' },
-  { value: 'ganado', label: 'Ganado' },
-  { value: 'descartado', label: 'Descartado' },
+const STATUS_OPTIONS: { value: LeadStatus; label: string; tone: 'info' | 'warning' | 'success' | 'neutral' | 'danger' }[] = [
+  { value: 'nuevo', label: 'Nuevo', tone: 'info' },
+  { value: 'contactado', label: 'Contactado', tone: 'neutral' },
+  { value: 'en_propuesta', label: 'En propuesta', tone: 'warning' },
+  { value: 'ganado', label: 'Ganado', tone: 'success' },
+  { value: 'descartado', label: 'Descartado', tone: 'danger' },
 ];
 
 const SOURCE_OPTIONS: { value: string; label: string }[] = [
@@ -51,6 +59,21 @@ const SOURCE_OPTIONS: { value: string; label: string }[] = [
   { value: 'manual', label: 'Registro Manual' },
 ];
 
+const getStatusTone = (status: LeadStatus): 'info' | 'warning' | 'success' | 'neutral' | 'danger' => {
+  switch (status) {
+    case 'nuevo':
+      return 'info';
+    case 'en_propuesta':
+      return 'warning';
+    case 'ganado':
+      return 'success';
+    case 'descartado':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
+};
+
 export default function Leads() {
   const { toast } = useToast();
   const [searchParams] = useSearchParams();
@@ -58,6 +81,14 @@ export default function Leads() {
   const [loading, setLoading] = useState(true);
   const [tableMissing, setTableMissing] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [viewMode, setViewMode] = useState<'columns' | 'list'>(() => {
+    try {
+      const saved = localStorage.getItem('ac_leads_view_mode');
+      return saved === 'list' ? 'list' : 'columns';
+    } catch {
+      return 'columns';
+    }
+  });
 
   // Filters
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '');
@@ -85,6 +116,15 @@ export default function Leads() {
 
   useAccessibleModal(Boolean(activeLead), () => setActiveLead(null), detailRef);
   useAccessibleModal(showCreateModal, () => setShowCreateModal(false), createRef);
+
+  const handleViewChange = (next: 'columns' | 'list') => {
+    setViewMode(next);
+    try {
+      localStorage.setItem('ac_leads_view_mode', next);
+    } catch {
+      // Ignore private mode restrictions
+    }
+  };
 
   const loadLeads = async () => {
     setLoading(true);
@@ -144,7 +184,7 @@ export default function Leads() {
       if (error) throw error;
       invalidateCache('leads');
       invalidateCache('search_global');
-      invalidateCache('dashboard_stats');
+      invalidateCache('dashboard');
       toast.success(`Estado actualizado a ${LEAD_STATUS_META[nextStatus].label}`);
     } catch {
       setLeads(previous);
@@ -187,7 +227,7 @@ export default function Leads() {
       if (error) throw error;
       invalidateCache('leads');
       invalidateCache('search_global');
-      invalidateCache('dashboard_stats');
+      invalidateCache('dashboard');
 
       toast.undoable(`Prospecto "${lead.full_name}" eliminado`, async () => {
         try {
@@ -196,6 +236,7 @@ export default function Leads() {
           setLeads((curr) => [lead, ...curr]);
           invalidateCache('leads');
           invalidateCache('search_global');
+          invalidateCache('dashboard');
           toast.success('Prospecto restaurado');
         } catch {
           toast.error('No se pudo restaurar el prospecto');
@@ -237,7 +278,7 @@ export default function Leads() {
       if (data) setLeads((curr) => [data as PublicLead, ...curr]);
       invalidateCache('leads');
       invalidateCache('search_global');
-      invalidateCache('dashboard_stats');
+      invalidateCache('dashboard');
       setShowCreateModal(false);
       setNewForm({
         full_name: '',
@@ -278,176 +319,250 @@ export default function Leads() {
 
   return (
     <div className="space-y-6 pb-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-dm-sans text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 dark:text-white flex items-center gap-2.5">
-            <HiOutlineBriefcase className="text-emerald-600 dark:text-emerald-400" />
-            <span>Prospectos CRM</span>
-          </h1>
-          <p className="font-inter text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Embudo orgánico conectado al formulario público, diagnóstico interactivo, estimador y asistente.
-          </p>
-        </div>
+      <WorkspaceHeader
+        eyebrow="EMBUDO ORGÁNICO · CRM"
+        title="Prospectos CRM"
+        description="Tablero de oportunidades conectado al formulario público, diagnóstico interactivo, estimador y asistente."
+        actions={
+          <>
+            <ViewSwitcher value={viewMode} onChange={handleViewChange} />
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={loadLeads}
-            aria-label="Actualizar prospectos"
-            title="Actualizar prospectos"
-            className="min-w-[44px] min-h-[44px] px-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center justify-center transition-all cursor-pointer"
-          >
-            <HiOutlineRefresh className={`text-lg ${loading ? 'animate-spin' : ''}`} />
-          </button>
+            <button
+              type="button"
+              onClick={loadLeads}
+              aria-label="Actualizar prospectos"
+              title="Actualizar prospectos"
+              className="min-w-[44px] min-h-[44px] px-3 rounded-xl bg-[var(--admin-surface)] border border-[var(--admin-line)] text-[var(--admin-ink)] hover:bg-[var(--admin-surface-subtle)] flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <HiOutlineRefresh className={`text-lg ${loading ? 'animate-spin' : ''}`} />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            disabled={tableMissing}
-            className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-2xl bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer disabled:opacity-40"
-          >
-            <HiOutlinePlus className="text-base" />
-            <span>Nuevo Prospecto</span>
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              disabled={tableMissing}
+              className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-[#315efb] hover:bg-[#254edb] text-white text-sm font-semibold active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40"
+            >
+              <HiOutlinePlus className="text-base" />
+              <span>Nuevo prospecto</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Provisioning Banner if public_leads table is not yet created */}
       {tableMissing && (
-        <div className="surface-card rounded-3xl p-5 sm:p-6 border-amber-300/70 dark:border-amber-700/50 space-y-4">
+        <div className="surface-card p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
-              <span className="inline-flex items-center gap-1.5 text-xs font-syne font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              <span className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-amber-600 dark:text-amber-400">
                 <HiOutlineSparkles className="text-base" />
                 Activar tabla en Supabase
               </span>
-              <h2 className="font-dm-sans text-lg font-bold text-gray-900 dark:text-white">
-                Ejecuta la migración SQL de <code className="font-mono-tech text-sm">public_leads</code>
+              <h2 className="font-dm-sans text-lg font-bold text-[var(--admin-ink)]">
+                Ejecuta la migración SQL de <code className="font-mono text-sm">public_leads</code>
               </h2>
-              <p className="font-inter text-xs sm:text-sm text-gray-600 dark:text-gray-300">
-                Copia este bloque y ejecútalo una sola vez en tu <strong>Supabase SQL Editor</strong> para habilitar el guardado seguro con RLS. Mientras tanto, tus avisos por EmailJS siguen llegando normalmente.
+              <p className="text-xs sm:text-sm text-[var(--admin-muted)]">
+                Copia este bloque y ejecútalo una sola vez en tu <strong>Supabase SQL Editor</strong> para habilitar el guardado seguro con RLS.
               </p>
             </div>
 
             <button
               type="button"
               onClick={handleCopySql}
-              className="shrink-0 inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-xl bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider cursor-pointer"
+              className="shrink-0 inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-xl bg-[#315efb] text-white text-xs font-semibold cursor-pointer"
             >
               {copiedSql ? <HiOutlineCheck className="text-base" /> : <HiOutlineClipboardCopy className="text-base" />}
-              <span>{copiedSql ? 'SQL Copiado' : 'Copiar SQL'}</span>
+              <span>{copiedSql ? 'SQL copiado' : 'Copiar SQL'}</span>
             </button>
           </div>
 
-          <pre className="p-4 rounded-2xl bg-gray-950 text-emerald-300 text-[11px] font-mono-tech overflow-x-auto max-h-48">
+          <pre className="p-4 rounded-xl bg-gray-950 text-emerald-300 text-[11px] font-mono overflow-x-auto max-h-48">
             {PUBLIC_LEADS_SQL}
           </pre>
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {[
-          { label: 'Total Prospectos', val: stats.total, accent: 'text-gray-900 dark:text-white' },
-          { label: 'Nuevos', val: stats.nuevos, accent: 'text-emerald-600 dark:text-emerald-400' },
-          { label: 'En Propuesta', val: stats.propuesta, accent: 'text-amber-600 dark:text-amber-400' },
-          { label: 'Ganados', val: stats.ganados, accent: 'text-violet-600 dark:text-violet-400' },
-        ].map((kpi) => (
-          <div key={kpi.label} className="surface-card rounded-2xl sm:rounded-3xl p-4 sm:p-5">
-            <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 block">
-              {kpi.label}
-            </span>
-            <span className={`font-dm-sans text-2xl sm:text-3xl font-bold mt-1 block ${kpi.accent}`}>
-              {kpi.val}
-            </span>
-          </div>
-        ))}
-      </div>
+      {/* Metric Strip */}
+      <MetricStrip>
+        <MetricItem label="Total prospectos" value={stats.total} detail="Histórico acumulado" />
+        <MetricItem label="Nuevos" value={stats.nuevos} detail="Pendientes de contacto" />
+        <MetricItem label="En propuesta" value={stats.propuesta} detail="Cotización activa" />
+        <MetricItem label="Ganados" value={stats.ganados} detail="Proyectos cerrados" />
+      </MetricStrip>
 
-      {/* Filters Bar */}
-      <div className="surface-card rounded-2xl sm:rounded-3xl p-4 flex flex-col md:flex-row items-stretch md:items-center gap-3">
-        <div className="relative flex-1">
-          <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-lg text-gray-400 pointer-events-none" />
+      {/* Filter Toolbar */}
+      <FilterToolbar count={`${filteredLeads.length} / ${leads.length} registros`}>
+        <div className="relative flex-1 min-w-[220px]">
+          <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-base text-[var(--admin-muted)] pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar por nombre, correo, empresa o servicio..."
-            className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:border-[var(--vibrant-sky-blue)] focus:outline-none"
+            className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl bg-[var(--admin-canvas)] border border-[var(--admin-line)] text-sm text-[var(--admin-ink)] focus:outline-none"
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:w-[360px]">
+        <div className="w-full sm:w-48">
           <CustomSelect
             value={statusFilter}
             onChange={setStatusFilter}
-            options={[{ value: 'all', label: 'Todos los estados' }, ...STATUS_OPTIONS]}
+            options={[
+              { value: 'all', label: 'Todos los estados' },
+              ...STATUS_OPTIONS.map((s) => ({ value: s.value, label: s.label })),
+            ]}
           />
-          <CustomSelect value={sourceFilter} onChange={setSourceFilter} options={SOURCE_OPTIONS} />
         </div>
 
-        <span className="font-mono-tech text-xs text-gray-500 dark:text-gray-400 self-center shrink-0 px-2">
-          {filteredLeads.length} / {leads.length}
-        </span>
-      </div>
+        <div className="w-full sm:w-52">
+          <CustomSelect value={sourceFilter} onChange={setSourceFilter} options={SOURCE_OPTIONS} />
+        </div>
+      </FilterToolbar>
 
-      {/* Leads List */}
+      {/* Content: Kanban Board or List View */}
       {loading ? (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {[1, 2, 3].map((n) => (
-            <div key={n} className="skeleton h-28 w-full" />
+            <div key={n} className="skeleton h-48 w-full rounded-2xl" />
           ))}
         </div>
       ) : filteredLeads.length === 0 ? (
-        <div className="surface-card rounded-3xl p-10 text-center space-y-3">
-          <HiOutlineBriefcase className="text-4xl text-gray-300 dark:text-gray-700 mx-auto" />
-          <h3 className="font-dm-sans text-lg font-bold text-gray-900 dark:text-white">
-            {leads.length === 0 ? 'Sin prospectos registrados todavía' : 'Sin coincidencias para los filtros'}
-          </h3>
-          <p className="font-inter text-sm text-gray-500 dark:text-gray-400 max-w-md mx-auto">
-            {leads.length === 0
+        <EmptyState
+          title={leads.length === 0 ? 'Sin prospectos registrados todavía' : 'Sin coincidencias para los filtros'}
+          detail={
+            leads.length === 0
               ? 'Cada solicitud desde tu formulario público, diagnóstico, estimador o asistente aparecerá aquí automáticamente.'
-              : 'Ajusta el término de búsqueda o restablece los filtros para ver todos los registros.'}
-          </p>
-          {(searchQuery || statusFilter !== 'all' || sourceFilter !== 'all') && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setStatusFilter('all');
-                setSourceFilter('all');
-              }}
-              className="px-4 min-h-[44px] rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 font-syne text-xs font-bold uppercase tracking-wider cursor-pointer"
-            >
-              Restablecer filtros
-            </button>
-          )}
+              : 'Ajusta el término de búsqueda o restablece los filtros para visualizar todos los registros.'
+          }
+          action={
+            searchQuery || statusFilter !== 'all' || sourceFilter !== 'all' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setStatusFilter('all');
+                  setSourceFilter('all');
+                }}
+                className="px-4 min-h-[44px] rounded-xl bg-[var(--admin-surface-subtle)] border border-[var(--admin-line)] text-[var(--admin-ink)] text-xs font-semibold cursor-pointer"
+              >
+                Restablecer filtros
+              </button>
+            ) : undefined
+          }
+        />
+      ) : viewMode === 'columns' ? (
+        /* Jira-style 5-column Kanban Board */
+        <div className="admin-kanban-grid">
+          {STATUS_OPTIONS.map((col) => {
+            const colItems = filteredLeads.filter((l) => l.status === col.value);
+            return (
+              <div key={col.value} className="admin-kanban-col">
+                <div className="flex items-center justify-between px-1 py-1">
+                  <StatusPill tone={col.tone}>{col.label}</StatusPill>
+                  <span className="font-mono text-[11px] text-[var(--admin-muted)]">{colItems.length}</span>
+                </div>
+
+                {colItems.length === 0 ? (
+                  <div className="flex-1 flex items-center justify-center rounded-xl border border-dashed border-[var(--admin-line)] p-4 text-center">
+                    <span className="font-mono text-[11px] text-[var(--admin-muted)]">Sin tarjetas</span>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {colItems.map((lead) => {
+                      const score = typeof lead.metadata?.score === 'number' ? lead.metadata.score : null;
+                      return (
+                        <article key={lead.id} className="admin-kanban-card">
+                          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                            <span className="font-mono text-[10px] text-[var(--admin-muted)] truncate">
+                              {LEAD_SOURCE_LABELS[lead.source] || lead.source}
+                            </span>
+                            {score !== null && <StatusPill tone="success">{score}/100</StatusPill>}
+                          </div>
+
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveLead(lead);
+                                setNotesDraft(lead.notes || '');
+                              }}
+                              className="font-dm-sans text-sm font-bold text-[var(--admin-ink)] hover:text-[var(--admin-accent)] text-left transition-colors cursor-pointer min-h-[44px] flex items-center"
+                            >
+                              <span className="line-clamp-1">{lead.full_name}</span>
+                            </button>
+                            {lead.company && (
+                              <p className="text-xs text-[var(--admin-muted)] truncate">{lead.company}</p>
+                            )}
+                            <p className="text-xs font-medium text-[var(--admin-ink)] mt-1 line-clamp-2">
+                              {lead.service_interest}
+                            </p>
+                          </div>
+
+                          <CustomSelect
+                            value={lead.status}
+                            onChange={(val) => handleStatusChange(lead.id, val as LeadStatus)}
+                            options={STATUS_OPTIONS.map((s) => ({ value: s.value, label: s.label }))}
+                          />
+
+                          <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-[var(--admin-line)]">
+                            <div className="flex items-center gap-1.5">
+                              <a
+                                href={buildWhatsappReplyUrl(lead)}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label={`Responder a ${lead.full_name} por WhatsApp`}
+                                title="Responder por WhatsApp"
+                                className="min-w-[44px] min-h-[44px] rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <IoLogoWhatsapp className="text-base" />
+                              </a>
+                              <a
+                                href={`mailto:${lead.email}?subject=${encodeURIComponent(`Seguimiento: ${lead.service_interest} — Andrés Cordero`)}`}
+                                aria-label={`Enviar correo a ${lead.full_name}`}
+                                title="Enviar correo"
+                                className="min-w-[44px] min-h-[44px] rounded-lg bg-[var(--admin-surface-subtle)] hover:border-[var(--admin-accent)] border border-[var(--admin-line)] text-[var(--admin-ink)] flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <HiOutlineMail className="text-base" />
+                              </a>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteLead(lead)}
+                              aria-label={`Eliminar prospecto ${lead.full_name}`}
+                              title="Eliminar prospecto"
+                              className="min-w-[44px] min-h-[44px] rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <HiOutlineTrash className="text-base" />
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       ) : (
-        <div className="space-y-3">
+        /* Crisp List View */
+        <div className="space-y-2.5">
           {filteredLeads.map((lead) => {
             const statusMeta = LEAD_STATUS_META[lead.status] || LEAD_STATUS_META.nuevo;
             const score = typeof lead.metadata?.score === 'number' ? lead.metadata.score : null;
             return (
               <div
                 key={lead.id}
-                className="surface-card rounded-2xl sm:rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                className="surface-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
               >
                 <div className="space-y-2 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${statusMeta.badgeClass}`}>
-                      {statusMeta.label}
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono-tech bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
-                      {LEAD_SOURCE_LABELS[lead.source] || lead.source}
-                    </span>
-                    {score !== null && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono-tech bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40">
-                        Score {score}/100
-                      </span>
-                    )}
-                    <span className="font-mono-tech text-[11px] text-gray-400">
+                    <StatusPill tone={getStatusTone(lead.status)}>{statusMeta.label}</StatusPill>
+                    <StatusPill tone="neutral">{LEAD_SOURCE_LABELS[lead.source] || lead.source}</StatusPill>
+                    {score !== null && <StatusPill tone="success">Score {score}/100</StatusPill>}
+                    <span className="font-mono text-[11px] text-[var(--admin-muted)]">
                       {new Date(lead.created_at).toLocaleDateString('es-MX', {
                         day: '2-digit',
                         month: 'short',
@@ -456,28 +571,22 @@ export default function Leads() {
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <button
                       type="button"
                       onClick={() => {
                         setActiveLead(lead);
                         setNotesDraft(lead.notes || '');
                       }}
-                      className="font-dm-sans text-lg font-bold text-gray-900 dark:text-white hover:text-[var(--vibrant-sky-blue)] text-left transition-colors cursor-pointer"
+                      className="font-dm-sans text-base sm:text-lg font-bold text-[var(--admin-ink)] hover:text-[var(--admin-accent)] text-left transition-colors cursor-pointer min-h-[44px]"
                     >
                       {lead.full_name}
                     </button>
-                    {lead.company && (
-                      <span className="font-inter text-xs font-medium text-gray-500 dark:text-gray-400">
-                        · {lead.company}
-                      </span>
-                    )}
-                    <span className="font-mono-tech text-xs text-gray-500 dark:text-gray-400">
-                      {lead.email}
-                    </span>
+                    {lead.company && <span className="text-xs text-[var(--admin-muted)]">· {lead.company}</span>}
+                    <span className="font-mono text-xs text-[var(--admin-muted)]">{lead.email}</span>
                   </div>
 
-                  <p className="font-inter text-xs sm:text-sm text-gray-700 dark:text-gray-300 font-medium">
+                  <p className="text-xs sm:text-sm text-[var(--admin-ink)]">
                     {lead.service_interest}
                     {lead.message ? ` — ${lead.message.slice(0, 140)}${lead.message.length > 140 ? '…' : ''}` : ''}
                   </p>
@@ -488,7 +597,7 @@ export default function Leads() {
                     <CustomSelect
                       value={lead.status}
                       onChange={(val) => handleStatusChange(lead.id, val as LeadStatus)}
-                      options={STATUS_OPTIONS}
+                      options={STATUS_OPTIONS.map((s) => ({ value: s.value, label: s.label }))}
                     />
                   </div>
 
@@ -507,7 +616,7 @@ export default function Leads() {
                     href={`mailto:${lead.email}?subject=${encodeURIComponent(`Seguimiento: ${lead.service_interest} — Andrés Cordero`)}`}
                     aria-label={`Enviar correo a ${lead.full_name}`}
                     title="Enviar correo"
-                    className="min-w-[44px] min-h-[44px] rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-colors cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] rounded-xl bg-[var(--admin-surface-subtle)] border border-[var(--admin-line)] text-[var(--admin-ink)] flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <HiOutlineMail className="text-lg" />
                   </a>
@@ -518,7 +627,7 @@ export default function Leads() {
                       setActiveLead(lead);
                       setNotesDraft(lead.notes || '');
                     }}
-                    className="px-3 min-h-[44px] rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-100 font-syne text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                    className="px-3.5 min-h-[44px] rounded-xl bg-[var(--admin-surface-subtle)] border border-[var(--admin-line)] text-[var(--admin-ink)] text-xs font-semibold cursor-pointer"
                   >
                     Detalle
                   </button>
@@ -560,14 +669,14 @@ export default function Leads() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.97 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl max-h-[88vh] flex flex-col bg-white dark:bg-gray-900 rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl overflow-hidden cursor-default outline-none"
+              className="w-full max-w-2xl max-h-[88vh] flex flex-col bg-white dark:bg-[#181b21] rounded-2xl border border-[#e3e6eb] dark:border-[#2b3039] shadow-2xl overflow-hidden cursor-default outline-none"
             >
-              <div className="shrink-0 px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between gap-4">
+              <div className="shrink-0 px-6 py-4 border-b border-[#e3e6eb] dark:border-[#2b3039] flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <span className="font-mono-tech text-[11px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#315efb] dark:text-[#8ba3ff] block">
                     {LEAD_SOURCE_LABELS[activeLead.source] || activeLead.source}
                   </span>
-                  <h2 className="font-dm-sans text-xl font-bold text-gray-900 dark:text-white truncate">
+                  <h2 className="font-dm-sans text-xl font-bold text-[#171a21] dark:text-white truncate">
                     {activeLead.full_name}
                   </h2>
                 </div>
@@ -575,7 +684,7 @@ export default function Leads() {
                   type="button"
                   onClick={() => setActiveLead(null)}
                   aria-label="Cerrar detalle"
-                  className="min-w-[44px] min-h-[44px] rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 flex items-center justify-center cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-[#171a21] dark:text-gray-200 flex items-center justify-center cursor-pointer"
                 >
                   <HiX className="text-xl" />
                 </button>
@@ -583,36 +692,39 @@ export default function Leads() {
 
               <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                  <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-800/60">
-                    <span className="text-[10px] font-syne font-bold uppercase tracking-wider text-gray-400 block">Correo</span>
-                    <span className="font-mono-tech text-xs text-gray-900 dark:text-white break-all">{activeLead.email}</span>
+                  <div className="p-3.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039]">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#737b89] block">Correo</span>
+                    <span className="font-mono text-xs text-[#171a21] dark:text-white break-all">{activeLead.email}</span>
                   </div>
-                  <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-800/60">
-                    <span className="text-[10px] font-syne font-bold uppercase tracking-wider text-gray-400 block">Teléfono / Empresa</span>
-                    <span className="font-inter text-xs text-gray-900 dark:text-white">
-                      {activeLead.phone || 'Sin teléfono'}{activeLead.company ? ` · ${activeLead.company}` : ''}
+                  <div className="p-3.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039]">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#737b89] block">
+                      Teléfono / Empresa
+                    </span>
+                    <span className="text-xs text-[#171a21] dark:text-white">
+                      {activeLead.phone || 'Sin teléfono'}
+                      {activeLead.company ? ` · ${activeLead.company}` : ''}
                     </span>
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/60 space-y-2">
-                  <span className="text-[10px] font-syne font-bold uppercase tracking-wider text-gray-400 block">
-                    Servicio y Mensaje
+                <div className="p-4 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] space-y-2">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#737b89] block">
+                    Servicio y mensaje
                   </span>
-                  <p className="font-dm-sans font-bold text-sm text-gray-900 dark:text-white">
+                  <p className="font-dm-sans font-bold text-sm text-[#171a21] dark:text-white">
                     {activeLead.service_interest}
                   </p>
-                  <p className="font-inter text-sm text-gray-600 dark:text-gray-300 whitespace-pre-line">
+                  <p className="text-sm text-[#5c6472] dark:text-gray-300 whitespace-pre-line">
                     {activeLead.message || 'Sin mensaje adicional.'}
                   </p>
                 </div>
 
                 {activeLead.metadata && Object.keys(activeLead.metadata).length > 0 && (
-                  <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 space-y-1.5">
-                    <span className="text-[10px] font-syne font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block">
-                      Datos del Diagnóstico / Herramienta
+                  <div className="p-4 rounded-xl bg-[#edf2ff] dark:bg-[#202b4b] border border-[#d7e1ff] dark:border-[#344779] space-y-1.5">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#2452d5] dark:text-[#a6baff] block">
+                      Datos de herramienta / diagnóstico
                     </span>
-                    <pre className="font-mono-tech text-xs text-gray-800 dark:text-gray-200 whitespace-pre-wrap break-words">
+                    <pre className="font-mono text-xs text-[#171a21] dark:text-gray-200 whitespace-pre-wrap break-words">
                       {JSON.stringify(activeLead.metadata, null, 2)}
                     </pre>
                   </div>
@@ -621,7 +733,7 @@ export default function Leads() {
                 <div className="space-y-2">
                   <label
                     htmlFor="lead-notes-input"
-                    className="block text-[11px] font-syne font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400"
+                    className="block text-[11px] font-mono uppercase tracking-wider text-[#737b89]"
                   >
                     Notas internas de seguimiento
                   </label>
@@ -630,16 +742,16 @@ export default function Leads() {
                     value={notesDraft}
                     onChange={(e) => setNotesDraft(e.target.value)}
                     placeholder="Acuerdos de llamada, presupuesto estimado, próximos pasos..."
-                    className="w-full min-h-[120px] p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white focus:border-[var(--vibrant-sky-blue)] focus:outline-none resize-y"
+                    className="w-full min-h-[140px] p-3.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-sm text-[#171a21] dark:text-white focus:outline-none resize-y"
                   />
                 </div>
               </div>
 
-              <div className="shrink-0 px-6 py-4 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between gap-3">
+              <div className="shrink-0 px-6 py-4 border-t border-[#e3e6eb] dark:border-[#2b3039] flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => setActiveLead(null)}
-                  className="px-4 min-h-[44px] rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-syne text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  className="px-4 min-h-[44px] rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-[#171a21] dark:text-gray-200 text-xs font-semibold cursor-pointer"
                 >
                   Cerrar
                 </button>
@@ -647,9 +759,9 @@ export default function Leads() {
                   type="button"
                   disabled={savingNotes}
                   onClick={handleSaveNotes}
-                  className="px-5 min-h-[44px] rounded-xl bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                  className="px-5 min-h-[44px] rounded-xl bg-[#315efb] hover:bg-[#254edb] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {savingNotes ? 'Guardando...' : 'Guardar Notas'}
+                  {savingNotes ? 'Guardando...' : 'Guardar notas'}
                 </button>
               </div>
             </motion.div>
@@ -679,17 +791,15 @@ export default function Leads() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.97 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl max-h-[88vh] flex flex-col bg-white dark:bg-gray-900 rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl overflow-hidden cursor-default outline-none"
+              className="w-full max-w-xl max-h-[88vh] flex flex-col bg-white dark:bg-[#181b21] rounded-2xl border border-[#e3e6eb] dark:border-[#2b3039] shadow-2xl overflow-hidden cursor-default outline-none"
             >
-              <div className="shrink-0 px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
-                <h2 className="font-dm-sans text-xl font-bold text-gray-900 dark:text-white">
-                  Nuevo Prospecto
-                </h2>
+              <div className="shrink-0 px-6 py-4 border-b border-[#e3e6eb] dark:border-[#2b3039] flex items-center justify-between">
+                <h2 className="font-dm-sans text-xl font-bold text-[#171a21] dark:text-white">Nuevo prospecto</h2>
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
                   aria-label="Cerrar"
-                  className="min-w-[44px] min-h-[44px] rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 flex items-center justify-center cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-[#171a21] dark:text-gray-200 flex items-center justify-center cursor-pointer"
                 >
                   <HiX className="text-xl" />
                 </button>
@@ -698,7 +808,7 @@ export default function Leads() {
               <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-syne font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                    <label className="block text-[11px] font-mono uppercase tracking-wider text-[#737b89] mb-1.5">
                       Nombre *
                     </label>
                     <input
@@ -706,11 +816,11 @@ export default function Leads() {
                       required
                       value={newForm.full_name}
                       onChange={(e) => setNewForm((f) => ({ ...f, full_name: e.target.value }))}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-sm text-[#171a21] dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-syne font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                    <label className="block text-[11px] font-mono uppercase tracking-wider text-[#737b89] mb-1.5">
                       Correo *
                     </label>
                     <input
@@ -718,38 +828,38 @@ export default function Leads() {
                       required
                       value={newForm.email}
                       onChange={(e) => setNewForm((f) => ({ ...f, email: e.target.value }))}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-sm text-[#171a21] dark:text-white"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-syne font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                    <label className="block text-[11px] font-mono uppercase tracking-wider text-[#737b89] mb-1.5">
                       Teléfono / WhatsApp
                     </label>
                     <input
                       type="text"
                       value={newForm.phone}
                       onChange={(e) => setNewForm((f) => ({ ...f, phone: e.target.value }))}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-sm text-[#171a21] dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-syne font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                    <label className="block text-[11px] font-mono uppercase tracking-wider text-[#737b89] mb-1.5">
                       Empresa
                     </label>
                     <input
                       type="text"
                       value={newForm.company}
                       onChange={(e) => setNewForm((f) => ({ ...f, company: e.target.value }))}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-sm text-[#171a21] dark:text-white"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-syne font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-[#737b89] mb-1.5">
                     Servicio de interés
                   </label>
                   <CustomSelect
@@ -757,7 +867,10 @@ export default function Leads() {
                     onChange={(val) => setNewForm((f) => ({ ...f, service_interest: val }))}
                     options={[
                       { value: 'Desarrollo de Software & IA', label: 'Desarrollo de Software & IA' },
-                      { value: 'Digitalización y Optimización de Procesos', label: 'Digitalización y Optimización de Procesos' },
+                      {
+                        value: 'Digitalización y Optimización de Procesos',
+                        label: 'Digitalización y Optimización de Procesos',
+                      },
                       { value: 'Pruebas de Software y QA', label: 'Pruebas de Software y QA' },
                       { value: 'Consultoría Integral', label: 'Consultoría Integral' },
                     ]}
@@ -765,31 +878,31 @@ export default function Leads() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-syne font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-[#737b89] mb-1.5">
                     Contexto / Requerimiento
                   </label>
                   <textarea
                     value={newForm.message}
                     onChange={(e) => setNewForm((f) => ({ ...f, message: e.target.value }))}
-                    className="w-full min-h-[120px] p-3.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white resize-y"
+                    className="w-full min-h-[140px] p-3.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-sm text-[#171a21] dark:text-white resize-y"
                   />
                 </div>
               </div>
 
-              <div className="shrink-0 px-6 py-4 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between gap-3">
+              <div className="shrink-0 px-6 py-4 border-t border-[#e3e6eb] dark:border-[#2b3039] flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 min-h-[44px] rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-syne text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  className="px-4 min-h-[44px] rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-[#171a21] dark:text-gray-200 text-xs font-semibold cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="px-5 min-h-[44px] rounded-xl bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                  className="px-5 min-h-[44px] rounded-xl bg-[#315efb] hover:bg-[#254edb] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {creating ? 'Guardando...' : 'Guardar Prospecto'}
+                  {creating ? 'Guardando...' : 'Guardar prospecto'}
                 </button>
               </div>
             </motion.form>

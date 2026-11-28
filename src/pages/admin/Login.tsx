@@ -11,7 +11,7 @@ export default function Login() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    document.title = 'Acceso • Panel Privado | Andrés Cordero';
+    document.title = 'Acceso • Workspace | Andrés Cordero';
     supabase.auth
       .getSession()
       .then(({ data: { session } }) => {
@@ -39,7 +39,9 @@ export default function Login() {
 
       if (authError) {
         if (authError.message.includes('exceed_egress_quota') || authError.message.includes('restricted')) {
-          setError('⚠️ El proyecto de Supabase tiene la cuota de transferencia (egress) temporalmente restringida en el plan gratuito.');
+          setError(
+            '⚠️ El proyecto de Supabase tiene la cuota de transferencia (egress) temporalmente restringida en el plan gratuito.'
+          );
         } else if (authError.message.includes('Invalid login credentials')) {
           setError('Contraseña o usuario incorrectos. Verifica tus credenciales.');
         } else {
@@ -56,69 +58,76 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-[#0B0F17] transition-colors duration-300 px-4 relative overflow-hidden">
-      {/* Decorative ambient background glows */}
-      <div className="absolute -top-32 -left-32 w-96 h-96 bg-[var(--color-primary)]/10 dark:bg-[var(--vibrant-sky-blue)]/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-[var(--color-info)]/10 dark:bg-[var(--electric-blue)]/10 rounded-full blur-3xl pointer-events-none" />
-
-      <div className="max-w-md w-full relative z-10">
-        <div className="bg-white/80 dark:bg-gray-900/80 glass dark:dark-glass border border-gray-200/60 dark:border-gray-800 rounded-3xl p-8 shadow-2xl space-y-6">
-          <div className="text-center space-y-3">
-            <div className="mx-auto size-16 rounded-2xl overflow-hidden p-0.5 bg-gradient-to-tr from-[var(--vibrant-sky-blue)] via-indigo-500 to-[var(--magenta-pink)] shadow-xl shadow-sky-500/10">
-              <div className="size-full rounded-[14px] bg-white dark:bg-gray-900 flex items-center justify-center p-3 overflow-hidden">
+    <div className="min-h-screen flex items-center justify-center bg-[#f7f8fa] dark:bg-[#101216] px-4 py-8">
+      <div className="max-w-md w-full">
+        <div className="bg-white dark:bg-[#181b21] border border-[#e3e6eb] dark:border-[#2b3039] rounded-2xl p-7 sm:p-8 shadow-xs space-y-6">
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="size-12 rounded-xl border border-[#e3e6eb] dark:border-[#2b3039] bg-[#f7f8fa] dark:bg-[#101216] p-2.5 flex items-center justify-center shrink-0">
                 <img src="/assets/ac-website-icon.svg" alt="AC Logo" className="size-full object-contain" />
               </div>
+              <div>
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#737b89] dark:text-[#9ca3af] block">
+                  WORKSPACE · AC / PERSONAL
+                </span>
+                <h1 className="font-dm-sans text-2xl font-bold tracking-tight text-[#171a21] dark:text-[#f3f4f6]">
+                  Iniciar sesión
+                </h1>
+              </div>
             </div>
-            <span className="inline-block px-3 py-1 bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-full font-syne text-[10px] font-bold tracking-widest text-gray-500 dark:text-gray-400 uppercase">
-              Admin Portal
-            </span>
-            <h1 className="font-syne text-2xl font-bold text-gray-900 dark:text-white">
-              Iniciar Sesión
-            </h1>
-            <p className="font-inter text-xs text-gray-500 dark:text-gray-400">
-              Ingresa tus credenciales para acceder al panel de control
+            <p className="text-xs text-[#737b89] dark:text-[#9ca3af]">
+              Ingresa tus credenciales para acceder a tu centro de mando personal.
             </p>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4 pt-2">
+          <form onSubmit={handleLogin} className="space-y-4">
             {error && (
-              <div role="alert" className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-xs text-red-600 dark:text-red-400 font-inter text-center">
+              <div
+                role="alert"
+                className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-600 dark:text-rose-400"
+              >
                 {error}
               </div>
             )}
 
-            <div className="space-y-1">
-              <label htmlFor="admin-login-user" className="font-syne text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                Usuario / Email
+            <div className="space-y-1.5">
+              <label
+                htmlFor="admin-login-user"
+                className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#737b89] dark:text-[#9ca3af] block"
+              >
+                Usuario / Correo
               </label>
               <div className="relative flex items-center">
-                <HiOutlineUser className="absolute left-4 text-gray-400 text-base pointer-events-none" />
+                <HiOutlineUser className="absolute left-3.5 text-[#737b89] text-base pointer-events-none" />
                 <input
                   id="admin-login-user"
                   type="text"
                   autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full min-h-[48px] pl-11 pr-4 py-3 rounded-2xl bg-gray-50 dark:bg-gray-800/80 border border-gray-200/80 dark:border-gray-700/80 focus:border-[var(--vibrant-sky-blue)] dark:focus:border-[var(--vibrant-sky-blue)] text-sm font-inter text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none transition-all"
+                  className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] focus:border-[#315efb] dark:focus:border-[#8ba3ff] text-sm text-[#171a21] dark:text-[#f3f4f6] placeholder-[#737b89] outline-none transition-colors"
                   placeholder="usuario@admin.com"
                   required
                 />
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="admin-login-password" className="font-syne text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="admin-login-password"
+                className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#737b89] dark:text-[#9ca3af] block"
+              >
                 Contraseña
               </label>
               <div className="relative flex items-center">
-                <HiOutlineLockClosed className="absolute left-4 text-gray-400 text-base pointer-events-none" />
+                <HiOutlineLockClosed className="absolute left-3.5 text-[#737b89] text-base pointer-events-none" />
                 <input
                   id="admin-login-password"
                   type="password"
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full min-h-[48px] pl-11 pr-4 py-3 rounded-2xl bg-gray-50 dark:bg-gray-800/80 border border-gray-200/80 dark:border-gray-700/80 focus:border-[var(--vibrant-sky-blue)] dark:focus:border-[var(--vibrant-sky-blue)] text-sm font-inter text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none transition-all"
+                  className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] focus:border-[#315efb] dark:focus:border-[#8ba3ff] text-sm text-[#171a21] dark:text-[#f3f4f6] placeholder-[#737b89] outline-none transition-colors"
                   placeholder="••••••••"
                   required
                 />
@@ -128,20 +137,21 @@ export default function Login() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full min-h-[48px] py-3.5 mt-2 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-widest rounded-2xl hover:bg-gray-800 dark:hover:bg-gray-100 transition-all shadow-lg active:scale-95 disabled:opacity-50 cursor-pointer"
+              className="w-full min-h-[48px] py-3 mt-1 bg-[#315efb] hover:bg-[#254edb] text-white text-sm font-semibold rounded-xl transition-colors active:scale-[0.99] disabled:opacity-50 cursor-pointer"
             >
-              {loading ? 'Verificando...' : 'Entrar al Panel'}
+              {loading ? 'Verificando...' : 'Entrar al Workspace'}
             </button>
           </form>
 
-          <div className="pt-4 border-t border-gray-100 dark:border-gray-800/80 text-center">
+          <div className="pt-4 border-t border-[#e3e6eb] dark:border-[#2b3039] flex items-center justify-between">
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 text-xs font-syne font-bold uppercase tracking-wider text-gray-400 hover:text-black dark:hover:text-white transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-[44px] text-xs font-medium text-[#737b89] hover:text-[#171a21] dark:hover:text-white transition-colors cursor-pointer"
             >
               <HiOutlineArrowLeft className="text-sm" />
-              <span>Volver a Landing Page</span>
+              <span>Volver al sitio público</span>
             </Link>
+            <span className="font-mono text-[10px] text-[#737b89]">v10.1.0</span>
           </div>
         </div>
       </div>
