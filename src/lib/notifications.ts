@@ -1,4 +1,12 @@
 import { supabase } from '@/lib/supabase';
+import {
+  extractReminderAnchorDate,
+  formatRecurrenceSummary,
+  getNextReminderOccurrence,
+  isReminderDoneForToday,
+  parseReminderMeta,
+  toLocalDateStr,
+} from '@/lib/reminderMeta';
 
 // VAPID Public Key for Web Push Protocol (Safe to be public; overridable via VITE_VAPID_PUBLIC_KEY for rotation)
 export const VAPID_PUBLIC_KEY =
@@ -181,43 +189,38 @@ export async function scanAndNotifyUpcomingEvents(options?: { forceSystemNotific
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    // Scan reminders
+    // Scan reminders (supports flexible recurrence: daily, weekly, quincenal, monthly, yearly)
     const { data: reminders } = await supabase.from('reminders').select('*');
     if (reminders && reminders.length > 0) {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
+      const localTodayStr = toLocalDateStr(today);
 
       for (const r of reminders) {
-        const dateVal = r.date || r.event_date;
-        if (!dateVal) continue;
+        const anchorStr = extractReminderAnchorDate(r);
+        if (!anchorStr) continue;
 
-        const isRecurring = Boolean(r.recurring);
-        let target: Date;
+        const rMeta = parseReminderMeta(r);
+        if (rMeta.freq === 'none' && rMeta.completed) continue;
 
-        if (isRecurring) {
-          const parts = dateVal.split('-');
-          const month = parseInt(parts[1], 10) - 1;
-          const day = parseInt(parts[2], 10);
-          target = new Date(today.getFullYear(), month, day);
-          if (target < today) {
-            target = new Date(today.getFullYear() + 1, month, day);
-          }
-        } else {
-          target = new Date(dateVal + 'T00:00:00');
-        }
+        const target = getNextReminderOccurrence(anchorStr, rMeta, today);
+        if (!target) continue;
 
-        const diffDays = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-        const eventId = `rem_${r.id}_${diffDays}`;
+        const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+        if (diffDays === 0 && isReminderDoneForToday(rMeta, localTodayStr)) continue;
+
+        const eventId = `rem_${r.id}_${localTodayStr}_${diffDays}`;
 
         if (diffDays >= 0 && diffDays <= 2 && !notifiedSet.has(eventId)) {
+          const recLabel = formatRecurrenceSummary(rMeta, anchorStr);
           let msg = '';
-          if (diffDays === 0) msg = `¡HOY tienes un evento registrado! (${r.category})`;
-          else if (diffDays === 1) msg = `Mañana tienes un evento registrado (${r.category})`;
-          else msg = `En 2 días: ${r.category}`;
+          if (diffDays === 0) msg = `¡HOY toca este recordatorio! (${rMeta.category} · ${recLabel})`;
+          else if (diffDays === 1) msg = `Mañana: ${rMeta.category} (${recLabel})`;
+          else msg = `En 2 días: ${rMeta.category} (${recLabel})`;
 
           if (shouldSendSystemNotification) {
-            sendBrowserNotification(`📌 ${r.title}`, {
-              body: `${msg}${r.time ? ` a las ${r.time} hrs` : ''}. ${r.notes || ''}`,
+            sendBrowserNotification(`🔔 ${r.title}`, {
+              body: `${msg}${r.time ? ` a las ${r.time} hrs` : ''}.${rMeta.cleanNotes ? ` ${rMeta.cleanNotes}` : ''}`,
               tag: eventId,
             });
           }

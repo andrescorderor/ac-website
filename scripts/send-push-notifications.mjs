@@ -64,38 +64,100 @@ async function checkAndSendPushNotifications() {
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const tomorrow = new Date(today);
+    tomorrow.setDate(today.getDate() + 1);
+    const DAY_MS = 1000 * 60 * 60 * 24;
 
-    // Escaneo de recordatorios
+    function parseLocalDate(str) {
+      if (!str || typeof str !== 'string') return null;
+      const parts = str.split('T')[0].split('-');
+      if (parts.length < 3) return null;
+      const dt = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+      dt.setHours(0, 0, 0, 0);
+      return Number.isNaN(dt.getTime()) ? null : dt;
+    }
+
+    function getWeekMonday(d) {
+      const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      const day = copy.getDay();
+      copy.setDate(copy.getDate() + (day === 0 ? -6 : 1 - day));
+      copy.setHours(0, 0, 0, 0);
+      return copy;
+    }
+
+    function parseRemMeta(r) {
+      const rawNotes = r.notes || '';
+      const anchor = parseLocalDate(r.date || r.event_date) || today;
+      const m = rawNotes.match(/^\[\[rem:v1\|([^\]]+)\]\]\n?/);
+      if (!m) {
+        return { freq: r.recurring ? 'yearly' : 'none', interval: 1, weekdays: [anchor.getDay()], category: r.category || 'General', completed: false, lastDoneDate: null };
+      }
+      const map = {};
+      for (const pair of m[1].split('|')) {
+        const idx = pair.indexOf('=');
+        if (idx > 0) map[pair.slice(0, idx)] = pair.slice(idx + 1);
+      }
+      const days = map.days ? map.days.split(',').map((n) => parseInt(n, 10)).filter((n) => !Number.isNaN(n)) : [anchor.getDay()];
+      return {
+        freq: map.freq || (r.recurring ? 'yearly' : 'none'),
+        interval: Math.max(1, parseInt(map.interval || '1', 10) || 1),
+        weekdays: days.length ? days : [anchor.getDay()],
+        category: map.cat || r.category || 'General',
+        completed: map.done === '1',
+        lastDoneDate: map.lastDone || null,
+      };
+    }
+
+    function matchesDate(anchor, meta, candidate) {
+      const daysInCandMonth = new Date(candidate.getFullYear(), candidate.getMonth() + 1, 0).getDate();
+      if (meta.freq === 'none') return candidate.getTime() === anchor.getTime();
+      if (meta.freq === 'yearly') {
+        const clamped = Math.min(anchor.getDate(), new Date(candidate.getFullYear(), anchor.getMonth() + 1, 0).getDate());
+        if (candidate.getMonth() !== anchor.getMonth() || candidate.getDate() !== clamped) return false;
+        return meta.interval <= 1 || ((candidate.getFullYear() - anchor.getFullYear()) >= 0 && (candidate.getFullYear() - anchor.getFullYear()) % meta.interval === 0);
+      }
+      if (candidate.getTime() < anchor.getTime()) return false;
+      if (meta.freq === 'daily') return Math.round((candidate.getTime() - anchor.getTime()) / DAY_MS) % meta.interval === 0;
+      if (meta.freq === 'weekly') {
+        const set = new Set(meta.weekdays);
+        if (!set.has(candidate.getDay())) return false;
+        if (meta.interval <= 1) return true;
+        const first = new Date(anchor);
+        for (let i = 0; i < 7; i++) { if (set.has(first.getDay())) break; first.setDate(first.getDate() + 1); }
+        const weeksDiff = Math.round((getWeekMonday(candidate).getTime() - getWeekMonday(first).getTime()) / (7 * DAY_MS));
+        return weeksDiff >= 0 && weeksDiff % meta.interval === 0;
+      }
+      if (meta.freq === 'quincenal') return candidate.getDate() === 1 || candidate.getDate() === 15;
+      if (meta.freq === 'monthly') {
+        const mDiff = (candidate.getFullYear() - anchor.getFullYear()) * 12 + (candidate.getMonth() - anchor.getMonth());
+        return mDiff >= 0 && mDiff % meta.interval === 0 && candidate.getDate() === Math.min(anchor.getDate(), daysInCandMonth);
+      }
+      return false;
+    }
+
+    // Escaneo de recordatorios (soporta recurrencia diaria, semanal por días, quincenal, mensual y anual)
     const { data: reminders } = await supabase.from('reminders').select('*');
     if (reminders && reminders.length > 0) {
       for (const r of reminders) {
-        const dateVal = r.date || r.event_date;
-        if (!dateVal) continue;
+        const anchor = parseLocalDate(r.date || r.event_date);
+        if (!anchor) continue;
+        const meta = parseRemMeta(r);
+        if (meta.freq === 'none' && meta.completed) continue;
 
-        const isRecurring = Boolean(r.recurring);
-        let target;
-
-        if (isRecurring) {
-          const parts = dateVal.split('-');
-          const month = parseInt(parts[1], 10) - 1;
-          const day = parseInt(parts[2], 10);
-          target = new Date(today.getFullYear(), month, day);
-          if (target < today) target = new Date(today.getFullYear() + 1, month, day);
-        } else {
-          target = new Date(dateVal + 'T00:00:00');
-        }
-
-        const diffDays = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-        if (diffDays === 0) {
+        if (matchesDate(anchor, meta, today) && meta.lastDoneDate !== todayIso) {
           notificationsToSend.push({
-            title: `📌 ${r.title}`,
-            body: `¡HOY tienes un evento registrado! (${r.category || 'General'})${r.time ? ` a las ${r.time} hrs` : ''}.`,
+            title: `🔔 ${r.title}`,
+            body: `¡HOY toca este recordatorio! (${meta.category})${r.time ? ` a las ${r.time} hrs` : ''}.`,
             url: '/admin/panel/recordatorios',
           });
-        } else if (diffDays === 1) {
+        } else if (
+          (meta.freq === 'none' || meta.freq === 'monthly' || meta.freq === 'yearly') &&
+          matchesDate(anchor, meta, tomorrow)
+        ) {
           notificationsToSend.push({
-            title: `📌 Recordatorio Mañana: ${r.title}`,
-            body: `Mañana tienes un evento registrado (${r.category || 'General'}).`,
+            title: `🔔 Recordatorio Mañana: ${r.title}`,
+            body: `Mañana tienes programado: ${r.title} (${meta.category}).`,
             url: '/admin/panel/recordatorios',
           });
         }

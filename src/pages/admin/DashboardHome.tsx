@@ -28,6 +28,13 @@ import MandadoModal from '@/components/admin/MandadoModal';
 import { parseExpenseInfo } from '@/pages/admin/Finanzas';
 import { parseTaskMeta } from '@/lib/taskMeta';
 import {
+  extractReminderAnchorDate,
+  getNextReminderOccurrence,
+  isReminderDoneForToday,
+  parseReminderMeta,
+  toLocalDateStr,
+} from '@/lib/reminderMeta';
+import {
   requestNotificationPermission,
   sendBrowserNotification,
   scanAndNotifyUpcomingEvents,
@@ -98,7 +105,7 @@ export default function DashboardHome() {
       case 'note':
         return 'Notas 📝';
       case 'reminder':
-        return 'Fechas 📅';
+        return 'Recordatorios 🔔';
       case 'task':
         return 'Tareas ✅';
       case 'debt':
@@ -270,7 +277,7 @@ export default function DashboardHome() {
 
     try {
       const cachedDashboard = await fetchWithCache(
-        'dashboard_stats_and_briefing_v2',
+        'dashboard_stats_and_briefing_v3',
         async () => {
           const currentMonthYear = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
 
@@ -338,36 +345,29 @@ export default function DashboardHome() {
             }
           }
 
-          // 2. Upcoming events / reminders in the next 5 days
+          // 2. Upcoming events / reminders in the next 5 days (supports flexible recurrence)
           const upcomingEvents: { id: string; title: string; category: string; daysLeft: number; time?: string }[] = [];
+          const todayIso = toLocalDateStr(today);
           if (rem?.data) {
             for (const r of rem.data) {
-              const rawDateVal = (r as any).date || (r as any).event_date;
-              const dateVal = typeof rawDateVal === 'string' ? rawDateVal.split('T')[0] : '';
-              if (!dateVal) continue;
-              const parts = dateVal.split('-');
-              if (parts.length < 3) continue;
-              const year = parseInt(parts[0], 10);
-              const month = parseInt(parts[1], 10) - 1;
-              const day = parseInt(parts[2], 10);
-              if (Number.isNaN(year) || Number.isNaN(month) || Number.isNaN(day)) continue;
+              const anchorStr = extractReminderAnchorDate(r);
+              if (!anchorStr) continue;
+              const rMeta = parseReminderMeta(r);
+              if (rMeta.freq === 'none' && rMeta.completed) continue;
 
-              let target: Date;
-              if (r.recurring) {
-                target = new Date(today.getFullYear(), month, day);
-                if (target < today) {
-                  target = new Date(today.getFullYear() + 1, month, day);
-                }
-              } else {
-                target = new Date(year, month, day);
+              const searchBase = new Date(today);
+              if (rMeta.freq !== 'none' && isReminderDoneForToday(rMeta, todayIso)) {
+                searchBase.setDate(searchBase.getDate() + 1);
               }
-              if (Number.isNaN(target.getTime())) continue;
+
+              const target = getNextReminderOccurrence(anchorStr, rMeta, searchBase);
+              if (!target) continue;
               const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
               if (diffDays >= 0 && diffDays <= 5) {
                 upcomingEvents.push({
                   id: r.id,
                   title: r.title,
-                  category: r.category,
+                  category: rMeta.category,
                   daysLeft: diffDays,
                   time: r.time,
                 });
@@ -712,7 +712,7 @@ export default function DashboardHome() {
         <MetricItem label="Tareas abiertas" value={stats.tasks} detail="Pendientes de ejecución" />
         <MetricItem label="Prospectos nuevos" value={stats.leads} detail="Por atender en CRM" />
         <MetricItem label="Proyectos" value={stats.projects} detail="En seguimiento" />
-        <MetricItem label="Próximas fechas" value={briefing.upcomingEvents.length} detail="Próximos 5 días" />
+        <MetricItem label="Recordatorios (5d)" value={briefing.upcomingEvents.length} detail="Próximos 5 días" />
         <MetricItem label="Lista de compras" value={briefing.pendingShoppingCount} detail="Por completar" />
       </MetricStrip>
 
@@ -796,7 +796,7 @@ export default function DashboardHome() {
             {/* 2. Próximos 5 días de eventos / fechas */}
             <div className="rounded-xl p-4 bg-[var(--admin-surface-subtle)] border border-[var(--admin-line)] space-y-2.5">
               <div className="flex items-center justify-between">
-                <StatusPill tone="warning">📅 Fechas próximas</StatusPill>
+                <StatusPill tone="warning">🔔 Recordatorios</StatusPill>
                 <Link
                   to="/admin/panel/recordatorios"
                   className="font-mono text-[11px] text-[var(--admin-muted)] hover:text-[var(--admin-accent)] transition-colors cursor-pointer"
@@ -816,7 +816,7 @@ export default function DashboardHome() {
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-[var(--admin-muted)]">Sin eventos en los próximos 5 días.</p>
+                <p className="text-xs text-[var(--admin-muted)]">Sin recordatorios en los próximos 5 días.</p>
               )}
             </div>
 

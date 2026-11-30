@@ -23,6 +23,7 @@ import {
   HiOutlineLockClosed,
   HiOutlineShoppingBag,
   HiOutlineCalendar,
+  HiOutlineClock,
   HiOutlineDocumentText,
   HiOutlineLogout,
   HiOutlineSun,
@@ -79,7 +80,7 @@ const menuGroups = [
       { icon: HiOutlineExternalLink, label: 'Enlaces', path: '/admin/panel/enlaces' },
       { icon: HiOutlineTemplate, label: 'Prompts', path: '/admin/panel/prompts' },
       { icon: HiOutlineLockClosed, label: 'Bóveda', path: '/admin/panel/vault' },
-      { icon: HiOutlineCalendar, label: 'Fechas', path: '/admin/panel/recordatorios' },
+      { icon: HiOutlineClock, label: 'Recordatorios', path: '/admin/panel/recordatorios' },
       { icon: FaDumbbell, label: 'Gym & Rutinas', path: '/admin/panel/entrenamiento' },
       { icon: HiOutlineGlobe, label: 'Portafolio CMS', path: '/admin/panel/portafolio' },
     ],
@@ -171,7 +172,7 @@ function DashboardLayoutContent() {
     '/admin/panel/deudas': 'Deudas & Cobros • Panel Privado',
     '/admin/panel/vault': 'Bóveda de Textos • Panel Privado',
     '/admin/panel/compras': 'Lista de Compras & Mandado • Panel Privado',
-    '/admin/panel/recordatorios': 'Fechas & Recordatorios • Panel Privado',
+    '/admin/panel/recordatorios': 'Recordatorios • Panel Privado',
     '/admin/panel/enlaces': 'Enlaces Rápidos • Panel Privado',
     '/admin/panel/notas': 'Notas Importantes • Panel Privado',
     '/admin/panel/entrenamiento': 'Gym & Rutinas • Panel Privado',
@@ -414,7 +415,7 @@ function DashboardLayoutContent() {
 
           <div className={`text-center select-none pt-1 ${isDesktopCollapsed ? 'hidden' : ''}`}>
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.2.0
+              VERSIÓN v10.3.0
             </span>
           </div>
         </div>
@@ -584,7 +585,7 @@ function DashboardLayoutContent() {
 
           <div className="text-center select-none pt-1.5">
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.2.0
+              VERSIÓN v10.3.0
             </span>
           </div>
         </div>

@@ -4,6 +4,15 @@ import { supabase } from '@/lib/supabase';
 import { fetchWithCache, invalidateCache } from '@/lib/cache';
 import { parseTaskMeta } from '@/lib/taskMeta';
 import { parseExpenseInfo } from '@/pages/admin/Finanzas';
+import {
+  extractReminderAnchorDate,
+  formatRecurrenceSummary,
+  getReminderOccurrencesInMonth,
+  isReminderDoneForToday,
+  matchesReminderOnDate,
+  parseLocalDate,
+  parseReminderMeta,
+} from '@/lib/reminderMeta';
 import { useToast } from '@/components/common/ToastContext';
 import {
   HiChevronLeft,
@@ -61,10 +70,10 @@ const SOURCE_META: Record<
     icon: '📌',
   },
   reminder: {
-    label: 'Fechas',
+    label: 'Recordatorios',
     dot: 'bg-pink-500',
     badge: 'bg-pink-500/15 text-pink-600 dark:text-pink-300 border-pink-500/30',
-    icon: '🎂',
+    icon: '🔔',
   },
   plant: {
     label: 'Plantas',
@@ -453,44 +462,63 @@ export default function Calendario() {
       });
     }
 
-    // 2. Reminders in next 5 days (handles annual recurring & month boundaries)
+    // 2. Reminders: overdue one-time + next 5 days across all recurrence modes
     if (activeSources.reminder) {
       rawData.reminders.forEach((r) => {
-        const rawDateRaw = r.date || r.event_date;
-        const rawDate = typeof rawDateRaw === 'string' ? rawDateRaw.split('T')[0] : '';
-        if (!rawDate) return;
-        let matchedDs: string | null = null;
-        let matchedDiff: number | null = null;
+        const anchorStr = extractReminderAnchorDate(r);
+        if (!anchorStr) return;
+        const rMeta = parseReminderMeta(r);
+        if (rMeta.freq === 'none' && rMeta.completed) return;
 
-        if (r.recurring) {
-          const parts = rawDate.split('-');
-          const mNum = parseInt(parts[1], 10) - 1;
-          const dNum = parseInt(parts[2], 10);
-          const match = windowDates.find(
-            (wd) => wd.date.getMonth() === mNum && wd.date.getDate() === dNum,
-          );
-          if (match) {
-            matchedDs = match.ds;
-            matchedDiff = match.offset;
+        const recSummary = formatRecurrenceSummary(rMeta, anchorStr);
+
+        if (rMeta.freq === 'none') {
+          const anchorDt = parseLocalDate(anchorStr);
+          if (!anchorDt) return;
+          const diffDays = Math.round((anchorDt.getTime() - todayDate.getTime()) / DAY_MS);
+          if (diffDays < 0) {
+            overdue.push({
+              id: `radar-rem-overdue-${r.id}`,
+              rawId: String(r.id),
+              date: anchorStr,
+              source: 'reminder',
+              title: r.title,
+              meta: `${rMeta.category}${r.time ? ` · ${r.time} hrs` : ''}`,
+              path: '/admin/panel/recordatorios',
+              daysDiff: diffDays,
+            });
+          } else if (diffDays <= 5) {
+            upcoming.push({
+              id: `radar-rem-${r.id}-${anchorStr}`,
+              rawId: String(r.id),
+              date: anchorStr,
+              source: 'reminder',
+              title: r.title,
+              meta: `${rMeta.category}${r.time ? ` · ${r.time} hrs` : ''}`,
+              path: '/admin/panel/recordatorios',
+              daysDiff: diffDays,
+            });
           }
-        } else if (windowOffsetMap.has(rawDate)) {
-          matchedDs = rawDate;
-          matchedDiff = windowOffsetMap.get(rawDate)!;
+          return;
         }
 
-        if (matchedDs !== null && matchedDiff !== null) {
-          upcoming.push({
-            id: `radar-rem-${r.id}-${matchedDs}`,
-            rawId: String(r.id),
-            date: matchedDs,
-            source: 'reminder',
-            title: r.title,
-            meta: `${r.category || 'Evento'}${
-              r.time ? ` · ${r.time} hrs` : ''
-            }${r.recurring ? ' · Anual' : ''}`,
-            path: '/admin/panel/recordatorios',
-            daysDiff: matchedDiff,
-          });
+        // Recurring reminder: check each day in the 0..5 day window
+        for (const wd of windowDates) {
+          if (wd.offset === 0 && isReminderDoneForToday(rMeta, todayStr)) {
+            continue;
+          }
+          if (matchesReminderOnDate(anchorStr, rMeta, wd.date)) {
+            upcoming.push({
+              id: `radar-rem-${r.id}-${wd.ds}`,
+              rawId: String(r.id),
+              date: wd.ds,
+              source: 'reminder',
+              title: r.title,
+              meta: `${rMeta.category}${r.time ? ` · ${r.time} hrs` : ''} · ${recSummary}`,
+              path: '/admin/panel/recordatorios',
+              daysDiff: wd.offset,
+            });
+          }
         }
       });
     }
@@ -621,35 +649,32 @@ export default function Calendario() {
       });
     }
 
-    // 2. Recordatorios
+    // 2. Recordatorios (supports all recurrence rules across the viewed month)
     if (activeSources.reminder) {
       rawData.reminders.forEach((r) => {
-        const rawDate = r.date || r.event_date;
-        if (!rawDate) return;
-        let dateInMonth = '';
-        if (r.recurring) {
-          const parts = rawDate.split('-');
-          const mNum = parseInt(parts[1], 10) - 1;
-          const dNum = parseInt(parts[2], 10);
-          if (mNum === month && dNum >= 1 && dNum <= daysInMonth) {
-            dateInMonth = toDateStr(year, month, dNum);
-          }
-        } else if (rawDate.startsWith(monthPrefix)) {
-          dateInMonth = rawDate;
-        }
-        if (dateInMonth) {
+        const anchorStr = extractReminderAnchorDate(r);
+        if (!anchorStr) return;
+        const rMeta = parseReminderMeta(r);
+        const recSummary = formatRecurrenceSummary(rMeta, anchorStr);
+        const datesInMonth = getReminderOccurrencesInMonth(anchorStr, rMeta, year, month);
+
+        datesInMonth.forEach((dateInMonth) => {
+          const isDone =
+            (rMeta.freq === 'none' && rMeta.completed) ||
+            (dateInMonth === todayStr && isReminderDoneForToday(rMeta, todayStr));
           addEvent({
-            id: `rem-${r.id}`,
+            id: `rem-${r.id}-${dateInMonth}`,
             rawId: String(r.id),
             date: dateInMonth,
             source: 'reminder',
             title: r.title,
-            meta: `${r.category || 'Evento'}${
-              r.time ? ` · ${r.time} hrs` : ''
-            }${r.recurring ? ' · Anual' : ''}`,
+            meta: `${rMeta.category}${r.time ? ` · ${r.time} hrs` : ''}${
+              rMeta.freq !== 'none' ? ` · ${recSummary}` : ''
+            }${isDone ? ' · ✓ Atendido' : ''}`,
             path: '/admin/panel/recordatorios',
+            done: isDone,
           });
-        }
+        });
       });
     }
 

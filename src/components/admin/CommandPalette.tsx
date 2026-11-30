@@ -14,6 +14,13 @@ import {
   resolveItemMonthCount,
 } from '@/lib/checklistMeta';
 import {
+  extractReminderAnchorDate,
+  formatRecurrenceSummary,
+  getNextReminderOccurrence,
+  parseReminderMeta,
+  toLocalDateStr,
+} from '@/lib/reminderMeta';
+import {
   HiOutlineSearch,
   HiOutlineX,
   HiOutlineDocumentText,
@@ -73,7 +80,7 @@ interface CommandPaletteProps {
 
 const TYPE_META: Record<ResultType, { label: string; icon: React.ElementType; color: string }> = {
   note:      { label: 'Nota',          icon: HiOutlineDocumentText,  color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300' },
-  reminder:  { label: 'Fecha',         icon: HiOutlineCalendar,      color: 'bg-pink-100 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300' },
+  reminder:  { label: 'Recordatorio',  icon: HiOutlineCalendar,      color: 'bg-pink-100 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300' },
   task:      { label: 'Tarea',         icon: HiOutlineClipboardList, color: 'bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300' },
   debt:      { label: 'Deuda',         icon: HiOutlineUserGroup,     color: 'bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300' },
   vault:     { label: 'Bóveda',        icon: HiOutlineLockClosed,    color: 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300' },
@@ -323,7 +330,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     try {
       // Use cached lightweight snapshot of the user's data with 2-minute TTL
       // This loads all lightweight entries once and performs 100% accent-insensitive matching client-side
-      const resultsData = await fetchWithCache('search_global_dataset_v5', async () => {
+      const resultsData = await fetchWithCache('search_global_dataset_v6', async () => {
         const [nts, rem, tsk, dbt, vlt, shp, prj, chk, rec, fin, plt, bkmRes, ldsRes] = await Promise.all([
           supabase.from('notes').select('id, title, category, content, created_at').order('created_at', { ascending: false }).limit(200),
           supabase.from('reminders').select('*').order('created_at', { ascending: false }).limit(200),
@@ -376,9 +383,29 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       }
 
       rem.data?.forEach(r => {
-        const match = !termNorm || normalize(r.title).includes(termNorm) || normalize(r.category).includes(termNorm);
+        const anchorStr = extractReminderAnchorDate(r);
+        const rMeta = parseReminderMeta(r);
+        const recSummary = formatRecurrenceSummary(rMeta, anchorStr);
+        const nextDt = getNextReminderOccurrence(anchorStr, rMeta);
+        const nextStr = nextDt ? toLocalDateStr(nextDt) : anchorStr || 'Sin fecha';
+        const match =
+          !termNorm ||
+          normalize(r.title).includes(termNorm) ||
+          normalize(rMeta.category).includes(termNorm) ||
+          normalize(recSummary).includes(termNorm) ||
+          normalize(rMeta.cleanNotes).includes(termNorm);
         if (match) {
-          push({ id: r.id, type: 'reminder', title: r.title, subtitle: `${r.date || r.event_date || 'Sin fecha'}${r.time ? ` · ${r.time}` : ''}`, path: '/admin/panel/recordatorios', icon: TYPE_META.reminder.icon, categoryLabel: TYPE_META.reminder.label, badgeColor: TYPE_META.reminder.color, rawTitle: r.title });
+          push({
+            id: r.id,
+            type: 'reminder',
+            title: r.title,
+            subtitle: `${recSummary} · Próximo: ${nextStr}${r.time ? ` · ${r.time}` : ''}`,
+            path: '/admin/panel/recordatorios',
+            icon: TYPE_META.reminder.icon,
+            categoryLabel: TYPE_META.reminder.label,
+            badgeColor: TYPE_META.reminder.color,
+            rawTitle: r.title,
+          });
         }
       });
 
@@ -605,7 +632,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     try {
       // Fetch database snapshot for context (vault secret content is never requested or transmitted)
       const currentMonthYear = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-      const aiContextData = await fetchWithCache('ai_db_snapshot_v5', async () => {
+      const aiContextData = await fetchWithCache('ai_db_snapshot_v6', async () => {
         const [exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, plt, bkm, sal, lds] = await Promise.all([
           supabase.from('finance_expenses').select('amount, category, concept, created_at').order('created_at', { ascending: false }).limit(25),
           supabase.from('tasks').select('title, description, priority, completed, due_date').order('created_at', { ascending: false }).limit(25),
@@ -670,8 +697,15 @@ ${rec.data?.map(r => `- ${r.name} [Categoría: ${r.category}]${r.ingredients ? `
 🎨 PROYECTOS CREATIVOS:
 ${prj.data?.map(p => `- ${p.name} [Categoría: ${p.category}, Estado: ${p.status}]${p.description ? `: ${p.description}` : ''}`).join('\n') || 'Ninguno'}
 
-📅 FECHAS / RECORDATORIOS:
-${rem.data?.map(r => `- ${r.title} [${r.category}] Fecha: ${r.date || r.event_date || 'Sin fecha'}${r.time ? ` ${r.time}` : ''}`).join('\n') || 'Ninguno'}
+🔔 RECORDATORIOS:
+${rem.data?.map((r: any) => {
+  const anchorStr = extractReminderAnchorDate(r);
+  const rMeta = parseReminderMeta(r);
+  const recSummary = formatRecurrenceSummary(rMeta, anchorStr);
+  const nextDt = getNextReminderOccurrence(anchorStr, rMeta);
+  const nextStr = nextDt ? toLocalDateStr(nextDt) : anchorStr || 'Sin fecha';
+  return `- ${r.title} [${rMeta.category} · ${recSummary}] Próxima fecha: ${nextStr}${r.time ? ` ${r.time}` : ''}${rMeta.cleanNotes ? ` — ${rMeta.cleanNotes.slice(0, 70)}` : ''}`;
+}).join('\n') || 'Ninguno'}
 
 🔒 BÓVEDA (TÍTULOS):
 ${vlt.data?.map(v => `- ${v.title} [${v.category || 'General'}]`).join('\n') || 'Ninguno'}
