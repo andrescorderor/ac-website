@@ -21,6 +21,13 @@ import {
   toLocalDateStr,
 } from '@/lib/reminderMeta';
 import {
+  DIET_DAYS,
+  DIET_PLAN_STORE_KEY,
+  MEAL_SLOTS,
+  normalizeWeeklyDietPlan,
+  WeeklyDietPlan,
+} from '@/lib/dietPlan';
+import {
   HiOutlineSearch,
   HiOutlineX,
   HiOutlineDocumentText,
@@ -540,6 +547,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       // Quick navigation to new modules (Backup, Calendar 360, Divisor, CMS, Papelera)
       const moduleShortcuts = [
         { id: 'sys_calendario', title: 'Calendario Maestro 360°', subtitle: 'Agenda unificada de tareas, fechas, plantas y finanzas', path: '/admin/panel/calendario', keywords: ['calendario', 'agenda', '360', 'mes'] },
+        { id: 'sys_dieta', title: 'Planificador de Dieta Diaria', subtitle: 'Configura Desayuno, Comida, Cena y Colación por día a partir de tus recetas', path: '/admin/panel/recetas?tab=dieta', keywords: ['dieta', 'menu', 'desayuno', 'comida', 'cena', 'platillos', 'nutricion'] },
         { id: 'sys_mandado_scanner', title: 'Escáner de Mandado con Cámara', subtitle: 'Analiza fotos de tickets o lista para completar o agregar mandado', path: '/admin/panel/compras?scan=1', keywords: ['escaner', 'ticket', 'foto', 'camara', 'mandado', 'compras'] },
         { id: 'sys_divisor', title: 'Divisor de Cuentas Grupales', subtitle: 'Cálculo por personas/grupos y envío por WhatsApp', path: '/admin/panel/divisor', keywords: ['divisor', 'cuentas', 'dividir', 'grupos', 'whatsapp'] },
         { id: 'sys_prompts', title: 'Prompts & Variables', subtitle: 'Plantillas dinámicas {{variable}} listas para copiar', path: '/admin/panel/prompts', keywords: ['prompts', 'plantillas', 'variables'] },
@@ -605,8 +613,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     try {
       // Fetch database snapshot for context (vault secret content is never requested or transmitted)
       const currentMonthYear = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-      const aiContextData = await fetchWithCache('ai_db_snapshot_v7', async () => {
-        const [exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, plt, bkm, sal] = await Promise.all([
+      const aiContextData = await fetchWithCache('ai_db_snapshot_v8', async () => {
+        const [exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal] = await Promise.all([
           supabase.from('finance_expenses').select('amount, category, concept, created_at').order('created_at', { ascending: false }).limit(25),
           supabase.from('tasks').select('title, description, priority, completed, due_date').order('created_at', { ascending: false }).limit(25),
           supabase.from('debts').select('*').order('created_at', { ascending: false }).limit(40),
@@ -618,15 +626,30 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
           supabase.from('monthly_checklist_items').select('id, title, category').eq('active', true).limit(40),
           supabase.from('monthly_checklist_logs').select('item_id, completed').eq('month_year', currentMonthYear),
           loadSystemData<ChecklistProgressMap>(CHECKLIST_PROGRESS_STORE_KEY, {}),
-          supabase.from('recipes').select('name, category, ingredients, description').limit(25),
+          supabase.from('recipes').select('id, name, category, ingredients, description').limit(60),
+          loadSystemData<WeeklyDietPlan>(DIET_PLAN_STORE_KEY, {} as WeeklyDietPlan),
           supabase.from('plants').select('nickname, species, location, watering_frequency_days, last_watered_at').limit(25),
           supabase.from('bookmarks').select('title, url, category').limit(25),
           supabase.from('finance_salary').select('amount').limit(1),
         ]);
-        return { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, plt, bkm, sal };
+        return { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal };
       }, 3 * 60 * 1000);
 
-      const { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, plt, bkm, sal } = aiContextData;
+      const { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal } = aiContextData;
+      const normalizedDiet = normalizeWeeklyDietPlan(dietRaw);
+      const recipeNameMap = new Map<string, string>((rec.data || []).map((r: any) => [r.id, r.name]));
+      const formattedDietLines = DIET_DAYS.map((d) => {
+        const daySlots = MEAL_SLOTS.map((slot) => {
+          const items = (normalizedDiet[d.key]?.[slot.key] || [])
+            .map((e) => {
+              const nm = recipeNameMap.get(e.recipeId);
+              return nm ? `${nm}${e.portion ? ` (${e.portion})` : ''}` : null;
+            })
+            .filter(Boolean);
+          return items.length > 0 ? `${slot.label}: ${items.join(', ')}` : null;
+        }).filter(Boolean);
+        return daySlots.length > 0 ? `- ${d.label}: ${daySlots.join(' | ')}` : null;
+      }).filter(Boolean);
 
       const salaryAmount = sal.data?.[0]?.amount || 0;
 
@@ -665,6 +688,9 @@ ${exp.data?.map(e => `- $${e.amount} [${e.category}] ${e.concept || ''} (${(e as
 
 🍽️ RECETAS GUARDADAS:
 ${rec.data?.map(r => `- ${r.name} [Categoría: ${r.category}]${r.ingredients ? ` (Ingredientes: ${r.ingredients.map((i: any) => i.name).join(', ')})` : ''}`).join('\n') || 'Ninguna'}
+
+🥗 DIETA DIARIA / SEMANAL CONFIGURADA:
+${formattedDietLines.length > 0 ? formattedDietLines.join('\n') : 'Sin platillos asignados aún'}
 
 🎨 PROYECTOS CREATIVOS:
 ${prj.data?.map(p => `- ${p.name} [Categoría: ${p.category}, Estado: ${p.status}]${p.description ? `: ${p.description}` : ''}`).join('\n') || 'Ninguno'}

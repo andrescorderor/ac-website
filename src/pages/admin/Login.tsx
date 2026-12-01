@@ -1,7 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
-import { HiOutlineUser, HiOutlineLockClosed, HiOutlineArrowLeft } from 'react-icons/hi';
+import {
+  HiOutlineUser,
+  HiOutlineLockClosed,
+  HiOutlineArrowLeft,
+} from 'react-icons/hi';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -38,20 +42,29 @@ export default function Login() {
       });
 
       if (authError) {
-        if (authError.message.includes('exceed_egress_quota') || authError.message.includes('restricted')) {
+        if (
+          authError.message.includes('exceed_egress_quota') ||
+          authError.message.includes('restricted')
+        ) {
           setError(
-            '⚠️ El proyecto de Supabase tiene la cuota de transferencia (egress) temporalmente restringida en el plan gratuito.'
+            '⚠️ El proyecto de Supabase tiene la cuota de transferencia (egress) temporalmente restringida en el plan gratuito.',
           );
         } else if (authError.message.includes('Invalid login credentials')) {
-          setError('Contraseña o usuario incorrectos. Verifica tus credenciales.');
+          setError(
+            'Contraseña o usuario incorrectos. Verifica tus credenciales.',
+          );
         } else {
-          setError('No se pudo iniciar sesión. Verifica tu usuario y contraseña.');
+          setError(
+            'No se pudo iniciar sesión. Verifica tu usuario y contraseña.',
+          );
         }
       } else {
         navigate('/admin/panel');
       }
     } catch {
-      setError('No fue posible conectar con el servidor. Verifica tu conexión a internet.');
+      setError(
+        'No fue posible conectar con el servidor. Verifica tu conexión a internet.',
+      );
     } finally {
       setLoading(false);
     }
@@ -64,7 +77,11 @@ export default function Login() {
           <div className="space-y-3">
             <div className="flex items-center gap-3">
               <div className="size-12 rounded-xl border border-[#e3e6eb] dark:border-[#2b3039] bg-[#f7f8fa] dark:bg-[#101216] p-2.5 flex items-center justify-center shrink-0">
-                <img src="/assets/ac-website-icon.svg" alt="AC Logo" className="size-full object-contain" />
+                <img
+                  src="/assets/ac-website-icon.svg"
+                  alt="AC Logo"
+                  className="size-full object-contain"
+                />
               </div>
               <div>
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#737b89] dark:text-[#9ca3af] block">
@@ -76,7 +93,8 @@ export default function Login() {
               </div>
             </div>
             <p className="text-xs text-[#737b89] dark:text-[#9ca3af]">
-              Ingresa tus credenciales para acceder a tu centro de mando personal.
+              Ingresa tus credenciales para acceder a tu centro de mando
+              personal.
             </p>
           </div>
 
@@ -151,7 +169,7 @@ export default function Login() {
               <HiOutlineArrowLeft className="text-sm" />
               <span>Volver al sitio público</span>
             </Link>
-            <span className="font-mono text-[10px] text-[#737b89]">v10.4.0</span>
+            <span className="font-mono text-[10px] text-[#737b89]">v10.5.0</span>
           </div>
         </div>
       </div>

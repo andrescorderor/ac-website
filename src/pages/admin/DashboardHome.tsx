@@ -1,7 +1,12 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { motion, AnimatePresence } from 'framer-motion';
-import { getPinnedItems, removePinnedItem, PinnedItem, syncPinnedItemsWithSupabase } from '@/lib/pinned';
+import {
+  getPinnedItems,
+  removePinnedItem,
+  PinnedItem,
+  syncPinnedItemsWithSupabase,
+} from '@/lib/pinned';
 import {
   HiOutlineCurrencyDollar,
   HiOutlineClipboardList,
@@ -63,9 +68,26 @@ export default function DashboardHome() {
     plants: 0,
   });
   const [briefing, setBriefing] = useState<{
-    plantsToWater: { id: string; nickname: string; emoji: string; daysDiff: number }[];
-    upcomingEvents: { id: string; title: string; category: string; daysLeft: number; time?: string }[];
-    urgentTasks: { id: string; title: string; due_date?: string; priority?: string; area?: string }[];
+    plantsToWater: {
+      id: string;
+      nickname: string;
+      emoji: string;
+      daysDiff: number;
+    }[];
+    upcomingEvents: {
+      id: string;
+      title: string;
+      category: string;
+      daysLeft: number;
+      time?: string;
+    }[];
+    urgentTasks: {
+      id: string;
+      title: string;
+      due_date?: string;
+      priority?: string;
+      area?: string;
+    }[];
     pendingShoppingCount: number;
     quincenaAvailable: number;
     quincenaLabel: string;
@@ -126,10 +148,12 @@ export default function DashboardHome() {
   };
 
   const filteredPinned = pinnedItems.filter(
-    (item) => pinnedFilter === 'all' || item.type === pinnedFilter
+    (item) => pinnedFilter === 'all' || item.type === pinnedFilter,
   );
 
-  const displayedPinned = isPinnedCollapsed ? filteredPinned.slice(0, 6) : filteredPinned;
+  const displayedPinned = isPinnedCollapsed
+    ? filteredPinned.slice(0, 6)
+    : filteredPinned;
   const activeTypes = Array.from(new Set(pinnedItems.map((item) => item.type)));
 
   useEffect(() => {
@@ -140,7 +164,8 @@ export default function DashboardHome() {
       setPinnedItems(getPinnedItems());
     };
     window.addEventListener('ac_pinned_changed', handlePinnedChanged);
-    return () => window.removeEventListener('ac_pinned_changed', handlePinnedChanged);
+    return () =>
+      window.removeEventListener('ac_pinned_changed', handlePinnedChanged);
   }, []);
 
   const loadPinned = async () => {
@@ -178,13 +203,27 @@ export default function DashboardHome() {
         typesPresent.has('plant') ? supabase.from('plants').select('id') : Promise.resolve({ data: [] }),
         typesPresent.has('bookmark') ? supabase.from('bookmarks').select('id') : Promise.resolve({ data: [] }),
         typesPresent.has('checklist')
-          ? supabase.from('monthly_checklist_items').select('id').eq('active', true)
+          ? supabase
+              .from('monthly_checklist_items')
+              .select('id')
+              .eq('active', true)
           : Promise.resolve({ data: [] }),
       ]);
 
-      const activeTaskIds = new Set((tasksRes.data as any[])?.filter((t) => !t.completed).map((t) => t.id) || []);
-      const activeDebtIds = new Set((debtsRes.data as any[])?.filter((d) => !d.settled).map((d) => d.id) || []);
-      const activeShoppingIds = new Set((shoppingRes.data as any[])?.filter((s) => !s.bought).map((s) => s.id) || []);
+      const activeTaskIds = new Set(
+        (tasksRes.data as any[])
+          ?.filter((t) => !t.completed)
+          .map((t) => t.id) || [],
+      );
+      const activeDebtIds = new Set(
+        (debtsRes.data as any[])?.filter((d) => !d.settled).map((d) => d.id) ||
+          [],
+      );
+      const activeShoppingIds = new Set(
+        (shoppingRes.data as any[])
+          ?.filter((s) => !s.bought)
+          .map((s) => s.id) || [],
+      );
 
       const existingNoteIds = new Set((notesRes.data as any[])?.map((n) => n.id) || []);
       const existingVaultIds = new Set((vaultRes.data as any[])?.map((v) => v.id) || []);
@@ -246,7 +285,10 @@ export default function DashboardHome() {
       if (invalidIds.length > 0) {
         await supabase.from('user_pinned_items').delete().in('id', invalidIds);
         try {
-          localStorage.setItem('ac_pinned_items_v1', JSON.stringify(validPinned));
+          localStorage.setItem(
+            'ac_pinned_items_v1',
+            JSON.stringify(validPinned),
+          );
         } catch {
           // Ignore storage quota / private mode errors
         }
@@ -269,22 +311,31 @@ export default function DashboardHome() {
       const cachedDashboard = await fetchWithCache(
         'dashboard_stats_and_briefing_v4',
         async () => {
-          const currentMonthYear = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+          const currentMonthYear = `${new Date().getFullYear()}-${String(
+            new Date().getMonth() + 1,
+          ).padStart(2, '0')}`;
 
           const [exp, tsk, vlt, dbt, shp, rem, bkm, nts, prj, chk, rec, plt, sal] = await Promise.all([
             supabase.from('finance_expenses').select('amount, category, concept, date, created_at'),
             supabase.from('tasks').select('id, title, description, priority, due_date').eq('completed', false),
             supabase.from('vault_items').select('*', { count: 'exact', head: true }),
             supabase.from('debts').select('amount').eq('settled', false),
-            supabase.from('shopping_list').select('id', { count: 'exact', head: true }).eq('bought', false),
+            supabase
+              .from('shopping_list')
+              .select('id', { count: 'exact', head: true })
+              .eq('bought', false),
             supabase.from('reminders').select('*'),
-            supabase.from('bookmarks').select('*', { count: 'exact', head: true }),
+            supabase
+              .from('bookmarks')
+              .select('*', { count: 'exact', head: true }),
             supabase
               .from('notes')
               .select('*', { count: 'exact', head: true })
               .not('category', 'like', 'Fitness_Routine_Data:%')
               .not('category', 'like', 'System_Store:%'),
-            supabase.from('creative_projects').select('*', { count: 'exact', head: true }),
+            supabase
+              .from('creative_projects')
+              .select('*', { count: 'exact', head: true }),
             supabase
               .from('monthly_checklist_logs')
               .select('*', { count: 'exact', head: true })
@@ -297,7 +348,8 @@ export default function DashboardHome() {
           ]);
 
           const computedStats = {
-            expenses: exp.data?.reduce((acc, curr) => acc + curr.amount, 0) || 0,
+            expenses:
+              exp.data?.reduce((acc, curr) => acc + curr.amount, 0) || 0,
             tasks: tsk.data?.length || 0,
             vault: vlt.count || 0,
             debts: dbt.data?.reduce((acc, curr) => acc + curr.amount, 0) || 0,
@@ -315,13 +367,23 @@ export default function DashboardHome() {
           today.setHours(0, 0, 0, 0);
 
           // 1. Plants that need watering today or overdue
-          const plantsToWater: { id: string; nickname: string; emoji: string; daysDiff: number }[] = [];
+          const plantsToWater: {
+            id: string;
+            nickname: string;
+            emoji: string;
+            daysDiff: number;
+          }[] = [];
           if (plt?.data) {
             for (const p of plt.data) {
               if (!p.last_watered_at || !p.watering_frequency_days) continue;
               const last = new Date(p.last_watered_at + 'T00:00:00');
-              const nextWater = new Date(last.getTime() + p.watering_frequency_days * 24 * 60 * 60 * 1000);
-              const daysDiff = Math.ceil((nextWater.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+              const nextWater = new Date(
+                last.getTime() +
+                  p.watering_frequency_days * 24 * 60 * 60 * 1000,
+              );
+              const daysDiff = Math.ceil(
+                (nextWater.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
+              );
               if (daysDiff <= 0) {
                 plantsToWater.push({
                   id: p.id,
@@ -334,7 +396,13 @@ export default function DashboardHome() {
           }
 
           // 2. Upcoming events / reminders in the next 5 days (supports flexible recurrence)
-          const upcomingEvents: { id: string; title: string; category: string; daysLeft: number; time?: string }[] = [];
+          const upcomingEvents: {
+            id: string;
+            title: string;
+            category: string;
+            daysLeft: number;
+            time?: string;
+          }[] = [];
           const todayIso = toLocalDateStr(today);
           if (rem?.data) {
             for (const r of rem.data) {
@@ -344,13 +412,22 @@ export default function DashboardHome() {
               if (rMeta.freq === 'none' && rMeta.completed) continue;
 
               const searchBase = new Date(today);
-              if (rMeta.freq !== 'none' && isReminderDoneForToday(rMeta, todayIso)) {
+              if (
+                rMeta.freq !== 'none' &&
+                isReminderDoneForToday(rMeta, todayIso)
+              ) {
                 searchBase.setDate(searchBase.getDate() + 1);
               }
 
-              const target = getNextReminderOccurrence(anchorStr, rMeta, searchBase);
+              const target = getNextReminderOccurrence(
+                anchorStr,
+                rMeta,
+                searchBase,
+              );
               if (!target) continue;
-              const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+              const diffDays = Math.round(
+                (target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
+              );
               if (diffDays >= 0 && diffDays <= 5) {
                 upcomingEvents.push({
                   id: r.id,
@@ -365,23 +442,62 @@ export default function DashboardHome() {
           }
 
           // 3. Overdue, urgent, high-priority, or near-term tasks
-          const urgentTasks: { id: string; title: string; due_date?: string; priority?: string; area?: string }[] = [];
+          const urgentTasks: {
+            id: string;
+            title: string;
+            due_date?: string;
+            priority?: string;
+            area?: string;
+          }[] = [];
           if (tsk?.data) {
             for (const t of tsk.data) {
               const meta = parseTaskMeta(t);
               const diffDays = t.due_date
-                ? Math.round((new Date(t.due_date + 'T00:00:00').getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+                ? Math.round(
+                    (new Date(t.due_date + 'T00:00:00').getTime() -
+                      today.getTime()) /
+                      (1000 * 60 * 60 * 24),
+                  )
                 : null;
               if (diffDays !== null && diffDays < 0) {
-                urgentTasks.push({ id: t.id, title: t.title, due_date: t.due_date, priority: 'Vencida', area: meta.area });
-              } else if (meta.priority === 'Alta' || meta.priority === 'Urgente') {
-                urgentTasks.push({ id: t.id, title: t.title, due_date: t.due_date, priority: meta.priority, area: meta.area });
+                urgentTasks.push({
+                  id: t.id,
+                  title: t.title,
+                  due_date: t.due_date,
+                  priority: 'Vencida',
+                  area: meta.area,
+                });
+              } else if (
+                meta.priority === 'Alta' ||
+                meta.priority === 'Urgente'
+              ) {
+                urgentTasks.push({
+                  id: t.id,
+                  title: t.title,
+                  due_date: t.due_date,
+                  priority: meta.priority,
+                  area: meta.area,
+                });
               } else if (diffDays !== null && diffDays >= 0 && diffDays <= 5) {
-                urgentTasks.push({ id: t.id, title: t.title, due_date: t.due_date, priority: 'Próxima', area: meta.area });
+                urgentTasks.push({
+                  id: t.id,
+                  title: t.title,
+                  due_date: t.due_date,
+                  priority: 'Próxima',
+                  area: meta.area,
+                });
               }
             }
-            const rank: Record<string, number> = { Vencida: 0, Urgente: 1, Alta: 2, Próxima: 3 };
-            urgentTasks.sort((a, b) => (rank[a.priority || ''] ?? 4) - (rank[b.priority || ''] ?? 4));
+            const rank: Record<string, number> = {
+              Vencida: 0,
+              Urgente: 1,
+              Alta: 2,
+              Próxima: 3,
+            };
+            urgentTasks.sort(
+              (a, b) =>
+                (rank[a.priority || ''] ?? 4) - (rank[b.priority || ''] ?? 4),
+            );
           }
 
           // 4. Current Quincena Balance
@@ -396,9 +512,12 @@ export default function DashboardHome() {
           (exp?.data || []).forEach((e: any) => {
             const info = parseExpenseInfo(e);
             if (info.isBase) {
-              if (info.recurrenceDist === 'split') quincenaSpent += Number(e.amount || 0) / 2;
-              else if (info.recurrenceDist === 'q1' && isQ1) quincenaSpent += Number(e.amount || 0);
-              else if (info.recurrenceDist === 'q2' && !isQ1) quincenaSpent += Number(e.amount || 0);
+              if (info.recurrenceDist === 'split')
+                quincenaSpent += Number(e.amount || 0) / 2;
+              else if (info.recurrenceDist === 'q1' && isQ1)
+                quincenaSpent += Number(e.amount || 0);
+              else if (info.recurrenceDist === 'q2' && !isQ1)
+                quincenaSpent += Number(e.amount || 0);
             } else {
               const dStr = (e.date || e.created_at || '').split('T')[0];
               if (!dStr) return;
@@ -431,7 +550,7 @@ export default function DashboardHome() {
             },
           };
         },
-        4 * 60 * 1000
+        4 * 60 * 1000,
       );
 
       setStats(cachedDashboard.stats);
@@ -452,13 +571,18 @@ export default function DashboardHome() {
       });
       scanAndNotifyUpcomingEvents();
     } else {
-      toast.info('Habilita las notificaciones en la configuración de tu navegador.');
+      toast.info(
+        'Habilita las notificaciones en la configuración de tu navegador.',
+      );
     }
   };
 
   const handleQuickCompleteTask = async (taskId: string) => {
     try {
-      const { error } = await supabase.from('tasks').update({ completed: true }).eq('id', taskId);
+      const { error } = await supabase
+        .from('tasks')
+        .update({ completed: true })
+        .eq('id', taskId);
       if (error) throw error;
       setBriefing((prev) => ({
         ...prev,
@@ -475,7 +599,10 @@ export default function DashboardHome() {
   const handleQuickWaterPlant = async (plantId: string, nickname: string) => {
     try {
       const todayIso = new Date().toISOString().split('T')[0];
-      const { error } = await supabase.from('plants').update({ last_watered_at: todayIso }).eq('id', plantId);
+      const { error } = await supabase
+        .from('plants')
+        .update({ last_watered_at: todayIso })
+        .eq('id', plantId);
       if (error) throw error;
       setBriefing((prev) => ({
         ...prev,
@@ -496,7 +623,9 @@ export default function DashboardHome() {
     toast.success('📌 Elemento desfijado del inicio');
   };
 
-  const getItemTone = (type: string): 'success' | 'warning' | 'danger' | 'neutral' | 'info' => {
+  const getItemTone = (
+    type: string,
+  ): 'success' | 'warning' | 'danger' | 'neutral' | 'info' => {
     switch (type) {
       case 'note':
       case 'shopping':
@@ -642,7 +771,8 @@ export default function DashboardHome() {
         eyebrow="CENTRO DE MANDO · HOY"
         title={
           <>
-            Hola, <span className="text-[#315efb] dark:text-[#8ba3ff]">Andrés</span>
+            Hola,{' '}
+            <span className="text-[#315efb] dark:text-[#8ba3ff]">Andrés</span>
           </>
         }
         description="Prioridades operativas, agenda, finanzas y señales clave en una sola vista."
@@ -660,7 +790,11 @@ export default function DashboardHome() {
               type="button"
               onClick={() => setIsPrivacyMode(!isPrivacyMode)}
               className="flex items-center justify-center gap-2 px-3.5 min-h-[44px] py-2 bg-[var(--admin-surface)] rounded-xl border border-[var(--admin-line)] text-sm font-medium text-[var(--admin-ink)] hover:bg-[var(--admin-surface-subtle)] transition-colors cursor-pointer"
-              title={isPrivacyMode ? 'Mostrar montos financieros' : 'Ocultar montos financieros'}
+              title={
+                isPrivacyMode
+                  ? 'Mostrar montos financieros'
+                  : 'Ocultar montos financieros'
+              }
             >
               {isPrivacyMode ? (
                 <>
@@ -669,7 +803,10 @@ export default function DashboardHome() {
                 </>
               ) : (
                 <>
-                  <HiOutlineEye aria-hidden="true" className="text-emerald-500" />
+                  <HiOutlineEye
+                    aria-hidden="true"
+                    className="text-emerald-500"
+                  />
                   <span>Ocultar cifras</span>
                 </>
               )}
@@ -767,7 +904,9 @@ export default function DashboardHome() {
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-[var(--admin-muted)]">Todas tus plantas hidratadas al día.</p>
+                <p className="text-xs text-[var(--admin-muted)]">
+                  Todas tus plantas hidratadas al día.
+                </p>
               )}
             </div>
 
@@ -785,16 +924,35 @@ export default function DashboardHome() {
               {briefing.upcomingEvents.length > 0 ? (
                 <div className="space-y-1.5">
                   {briefing.upcomingEvents.map((e) => (
-                    <div key={e.id} className="flex items-center justify-between text-xs gap-2">
-                      <span className="font-medium text-[var(--admin-ink)] truncate">{e.title}</span>
-                      <StatusPill tone={e.daysLeft === 0 ? 'danger' : e.daysLeft === 1 ? 'warning' : 'neutral'}>
-                        {e.daysLeft === 0 ? 'Hoy' : e.daysLeft === 1 ? 'Mañana' : `En ${e.daysLeft}d`}
+                    <div
+                      key={e.id}
+                      className="flex items-center justify-between text-xs gap-2"
+                    >
+                      <span className="font-medium text-[var(--admin-ink)] truncate">
+                        {e.title}
+                      </span>
+                      <StatusPill
+                        tone={
+                          e.daysLeft === 0
+                            ? 'danger'
+                            : e.daysLeft === 1
+                            ? 'warning'
+                            : 'neutral'
+                        }
+                      >
+                        {e.daysLeft === 0
+                          ? 'Hoy'
+                          : e.daysLeft === 1
+                          ? 'Mañana'
+                          : `En ${e.daysLeft}d`}
                       </StatusPill>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-[var(--admin-muted)]">Sin recordatorios en los próximos 5 días.</p>
+                <p className="text-xs text-[var(--admin-muted)]">
+                  Sin recordatorios en los próximos 5 días.
+                </p>
               )}
             </div>
 
@@ -812,7 +970,10 @@ export default function DashboardHome() {
               {briefing.urgentTasks.length > 0 ? (
                 <div className="space-y-1">
                   {briefing.urgentTasks.map((t) => (
-                    <div key={t.id} className="flex items-center justify-between text-xs gap-2">
+                    <div
+                      key={t.id}
+                      className="flex items-center justify-between text-xs gap-2"
+                    >
                       <button
                         type="button"
                         onClick={() => handleQuickCompleteTask(t.id)}
@@ -824,21 +985,29 @@ export default function DashboardHome() {
                           {t.title}
                         </span>
                       </button>
-                      <StatusPill tone={t.priority === 'Vencida' ? 'danger' : 'info'}>
-                        {t.priority === 'Vencida' ? 'Vencida' : t.area || t.priority}
+                      <StatusPill
+                        tone={t.priority === 'Vencida' ? 'danger' : 'info'}
+                      >
+                        {t.priority === 'Vencida'
+                          ? 'Vencida'
+                          : t.area || t.priority}
                       </StatusPill>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-[var(--admin-muted)]">Sin tareas urgentes pendientes.</p>
+                <p className="text-xs text-[var(--admin-muted)]">
+                  Sin tareas urgentes pendientes.
+                </p>
               )}
             </div>
 
             {/* 4. Saldo Quincena Actual & Mandado Scanner */}
             <div className="rounded-xl p-4 bg-[var(--admin-surface-subtle)] border border-[var(--admin-line)] space-y-2.5 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <StatusPill tone="neutral">💵 {briefing.quincenaLabel}</StatusPill>
+                <StatusPill tone="neutral">
+                  💵 {briefing.quincenaLabel}
+                </StatusPill>
                 <Link
                   to="/admin/panel/finanzas"
                   className="font-mono text-[11px] text-[var(--admin-muted)] hover:text-[var(--admin-accent)] transition-colors cursor-pointer"
@@ -850,7 +1019,9 @@ export default function DashboardHome() {
                 <p className="font-dm-sans text-xl font-bold text-[var(--admin-ink)]">
                   {isPrivacyMode
                     ? '$••••••'
-                    : `$${briefing.quincenaAvailable.toLocaleString('es-MX', { maximumFractionDigits: 0 })}`}
+                    : `$${briefing.quincenaAvailable.toLocaleString('es-MX', {
+                        maximumFractionDigits: 0,
+                      })}`}
                 </p>
                 <span className="text-xs text-[var(--admin-muted)]">
                   Disponible · {briefing.pendingShoppingCount} en mandado
@@ -874,7 +1045,9 @@ export default function DashboardHome() {
             <h2 className="font-dm-sans text-base sm:text-lg font-bold text-[var(--admin-ink)]">
               Elementos fijados
             </h2>
-            {pinnedItems.length > 0 && <StatusPill tone="info">{pinnedItems.length}</StatusPill>}
+            {pinnedItems.length > 0 && (
+              <StatusPill tone="info">{pinnedItems.length}</StatusPill>
+            )}
           </div>
 
           {pinnedItems.length > 6 && (
@@ -883,7 +1056,9 @@ export default function DashboardHome() {
               onClick={() => setIsPinnedCollapsed(!isPinnedCollapsed)}
               className="font-mono text-xs font-medium text-[var(--admin-accent)] hover:underline min-h-[44px] px-2 cursor-pointer"
             >
-              {isPinnedCollapsed ? `Mostrar todo (${filteredPinned.length})` : 'Contraer'}
+              {isPinnedCollapsed
+                ? `Mostrar todo (${filteredPinned.length})`
+                : 'Contraer'}
             </button>
           )}
         </div>
@@ -942,7 +1117,9 @@ export default function DashboardHome() {
                       className="group block p-4 surface-card hover:border-[var(--admin-accent)] transition-colors relative overflow-hidden cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <StatusPill tone={getItemTone(item.type)}>{translateType(item.type)}</StatusPill>
+                        <StatusPill tone={getItemTone(item.type)}>
+                          {translateType(item.type)}
+                        </StatusPill>
 
                         <button
                           type="button"
@@ -963,7 +1140,9 @@ export default function DashboardHome() {
                           {item.title}
                         </h4>
                         {item.subtitle && (
-                          <p className="text-xs text-[var(--admin-muted)] line-clamp-2">{item.subtitle}</p>
+                          <p className="text-xs text-[var(--admin-muted)] line-clamp-2">
+                            {item.subtitle}
+                          </p>
                         )}
                       </div>
                     </Link>
@@ -979,7 +1158,9 @@ export default function DashboardHome() {
                   onClick={() => setIsPinnedCollapsed(!isPinnedCollapsed)}
                   className="px-4 min-h-[44px] py-2 surface-card hover:border-[var(--admin-accent)] text-xs font-semibold text-[var(--admin-ink)] transition-colors cursor-pointer"
                 >
-                  {isPinnedCollapsed ? `Mostrar ${filteredPinned.length - 6} más` : 'Mostrar menos'}
+                  {isPinnedCollapsed
+                    ? `Mostrar ${filteredPinned.length - 6} más`
+                    : 'Mostrar menos'}
                 </button>
               </div>
             )}
@@ -990,13 +1171,18 @@ export default function DashboardHome() {
       {/* Module Overview Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="font-dm-sans text-base sm:text-lg font-bold text-[var(--admin-ink)]">Módulos</h2>
-          <span className="font-mono text-[11px] text-[var(--admin-muted)]">{cards.length} espacios</span>
+          <h2 className="font-dm-sans text-base sm:text-lg font-bold text-[var(--admin-ink)]">
+            Módulos
+          </h2>
+          <span className="font-mono text-[11px] text-[var(--admin-muted)]">
+            {cards.length} espacios
+          </span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
           {cards.map((card, idx) => {
-            const displayValue = card.isMonetary && isPrivacyMode ? '$••••••' : card.rawVal;
+            const displayValue =
+              card.isMonetary && isPrivacyMode ? '$••••••' : card.rawVal;
             return (
               <motion.div
                 key={card.label}
@@ -1009,7 +1195,9 @@ export default function DashboardHome() {
                   className="group flex flex-col justify-between h-full surface-card p-4 sm:p-5 hover:border-[var(--admin-accent)] hover:-translate-y-0.5 transition-all duration-150 cursor-pointer"
                 >
                   <div className="flex justify-between items-start gap-2">
-                    <div className={`p-2.5 rounded-xl ${card.color} text-white`}>
+                    <div
+                      className={`p-2.5 rounded-xl ${card.color} text-white`}
+                    >
                       <card.icon className="text-lg sm:text-xl" />
                     </div>
                     <HiOutlineArrowSmRight className="text-lg text-[var(--admin-muted)] group-hover:text-[var(--admin-accent)] group-hover:translate-x-0.5 transition-transform shrink-0" />
@@ -1030,7 +1218,10 @@ export default function DashboardHome() {
       </section>
 
       {/* Mandado Modal */}
-      <MandadoModal isOpen={showMandadoModal} onClose={() => setShowMandadoModal(false)} />
+      <MandadoModal
+        isOpen={showMandadoModal}
+        onClose={() => setShowMandadoModal(false)}
+      />
     </div>
   );
 }

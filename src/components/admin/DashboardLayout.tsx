@@ -54,40 +54,116 @@ const menuGroups = [
     title: 'Ejecución',
     items: [
       { icon: HiOutlineViewGrid, label: 'Inicio', path: '/admin/panel' },
-      { icon: HiOutlineCalendar, label: 'Calendario 360°', path: '/admin/panel/calendario' },
-      { icon: HiOutlineClipboardList, label: 'Pendientes', path: '/admin/panel/pendientes' },
-      { icon: HiOutlineColorSwatch, label: 'Proyectos', path: '/admin/panel/proyectos' },
-      { icon: HiOutlineCheckCircle, label: 'Checklist', path: '/admin/panel/checklist' },
+      {
+        icon: HiOutlineCalendar,
+        label: 'Calendario 360°',
+        path: '/admin/panel/calendario',
+      },
+      {
+        icon: HiOutlineClipboardList,
+        label: 'Pendientes',
+        path: '/admin/panel/pendientes',
+      },
+      {
+        icon: HiOutlineColorSwatch,
+        label: 'Proyectos',
+        path: '/admin/panel/proyectos',
+      },
+      {
+        icon: HiOutlineCheckCircle,
+        label: 'Checklist',
+        path: '/admin/panel/checklist',
+      },
     ],
   },
   {
     title: 'Finanzas & Hogar',
     items: [
-      { icon: HiOutlineCurrencyDollar, label: 'Finanzas', path: '/admin/panel/finanzas' },
-      { icon: HiOutlineShoppingBag, label: 'Compras', path: '/admin/panel/compras' },
-      { icon: HiOutlineUserGroup, label: 'Deudas', path: '/admin/panel/deudas' },
-      { icon: HiOutlineCalculator, label: 'Divisor Cuentas', path: '/admin/panel/divisor' },
-      { icon: HiOutlineBookOpen, label: 'Recetas', path: '/admin/panel/recetas' },
-      { icon: HiOutlineSparkles, label: 'Plantas', path: '/admin/panel/plantas' },
+      {
+        icon: HiOutlineCurrencyDollar,
+        label: 'Finanzas',
+        path: '/admin/panel/finanzas',
+      },
+      {
+        icon: HiOutlineShoppingBag,
+        label: 'Compras',
+        path: '/admin/panel/compras',
+      },
+      {
+        icon: HiOutlineUserGroup,
+        label: 'Deudas',
+        path: '/admin/panel/deudas',
+      },
+      {
+        icon: HiOutlineCalculator,
+        label: 'Divisor Cuentas',
+        path: '/admin/panel/divisor',
+      },
+      {
+        icon: HiOutlineBookOpen,
+        label: 'Recetas',
+        path: '/admin/panel/recetas',
+      },
+      {
+        icon: HiOutlineSparkles,
+        label: 'Plantas',
+        path: '/admin/panel/plantas',
+      },
     ],
   },
   {
     title: 'Conocimiento & Marca',
     items: [
-      { icon: HiOutlineDocumentText, label: 'Notas', path: '/admin/panel/notas' },
-      { icon: HiOutlineExternalLink, label: 'Enlaces', path: '/admin/panel/enlaces' },
-      { icon: HiOutlineTemplate, label: 'Prompts', path: '/admin/panel/prompts' },
-      { icon: HiOutlineLockClosed, label: 'Bóveda', path: '/admin/panel/vault' },
-      { icon: HiOutlineClock, label: 'Recordatorios', path: '/admin/panel/recordatorios' },
-      { icon: FaDumbbell, label: 'Gym & Rutinas', path: '/admin/panel/entrenamiento' },
-      { icon: HiOutlineGlobe, label: 'Portafolio CMS', path: '/admin/panel/portafolio' },
+      {
+        icon: HiOutlineDocumentText,
+        label: 'Notas',
+        path: '/admin/panel/notas',
+      },
+      {
+        icon: HiOutlineExternalLink,
+        label: 'Enlaces',
+        path: '/admin/panel/enlaces',
+      },
+      {
+        icon: HiOutlineTemplate,
+        label: 'Prompts',
+        path: '/admin/panel/prompts',
+      },
+      {
+        icon: HiOutlineLockClosed,
+        label: 'Bóveda',
+        path: '/admin/panel/vault',
+      },
+      {
+        icon: HiOutlineClock,
+        label: 'Recordatorios',
+        path: '/admin/panel/recordatorios',
+      },
+      {
+        icon: FaDumbbell,
+        label: 'Gym & Rutinas',
+        path: '/admin/panel/entrenamiento',
+      },
+      {
+        icon: HiOutlineGlobe,
+        label: 'Portafolio CMS',
+        path: '/admin/panel/portafolio',
+      },
     ],
   },
   {
     title: 'Sistema',
     items: [
-      { icon: HiOutlineTrash, label: 'Papelera', path: '/admin/panel/papelera' },
-      { icon: HiOutlineDatabase, label: 'Respaldo', path: '/admin/panel/respaldo' },
+      {
+        icon: HiOutlineTrash,
+        label: 'Papelera',
+        path: '/admin/panel/papelera',
+      },
+      {
+        icon: HiOutlineDatabase,
+        label: 'Respaldo',
+        path: '/admin/panel/respaldo',
+      },
     ],
   },
 ];
@@ -95,8 +171,16 @@ const menuGroups = [
 // Bottom nav shows only the most-used 5 modules for thumb-friendly mobile nav
 const bottomNavItems = [
   { icon: HiOutlineViewGrid, label: 'Inicio', path: '/admin/panel' },
-  { icon: HiOutlineCurrencyDollar, label: 'Finanzas', path: '/admin/panel/finanzas' },
-  { icon: HiOutlineClipboardList, label: 'Tareas', path: '/admin/panel/pendientes' },
+  {
+    icon: HiOutlineCurrencyDollar,
+    label: 'Finanzas',
+    path: '/admin/panel/finanzas',
+  },
+  {
+    icon: HiOutlineClipboardList,
+    label: 'Tareas',
+    path: '/admin/panel/pendientes',
+  },
   { icon: HiOutlineBookOpen, label: 'Recetas', path: '/admin/panel/recetas' },
   { icon: HiOutlineDotsHorizontal, label: 'Más', path: null },
 ];
@@ -121,7 +205,9 @@ function DashboardLayoutContent() {
     }
   });
   const [loading, setLoading] = useState(true);
-  const [notifPermission, setNotifPermission] = useState<string>(getNotificationPermissionState());
+  const [notifPermission, setNotifPermission] = useState<string>(
+    getNotificationPermissionState(),
+  );
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isQuickCaptureOpen, setIsQuickCaptureOpen] = useState(false);
   const navigate = useNavigate();
@@ -186,7 +272,9 @@ function DashboardLayoutContent() {
     '/admin/panel/papelera': 'Papelera de Reciclaje • Panel Privado',
   };
 
-  const activeRouteLabel = (routeTitles[location.pathname] || 'Panel Privado').split(' • ')[0];
+  const activeRouteLabel = (
+    routeTitles[location.pathname] || 'Panel Privado'
+  ).split(' • ')[0];
 
   useEffect(() => {
     const title = routeTitles[location.pathname] || 'Panel Privado';
@@ -195,7 +283,11 @@ function DashboardLayoutContent() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'n'
+      ) {
         e.preventDefault();
         setIsQuickCaptureOpen((prev) => !prev);
         return;
@@ -236,7 +328,9 @@ function DashboardLayoutContent() {
     }
 
     if (Notification.permission === 'denied') {
-      toast.info('Las notificaciones están bloqueadas en tu navegador. Habilítalas en la configuración de la página.');
+      toast.info(
+        'Las notificaciones están bloqueadas en tu navegador. Habilítalas en la configuración de la página.',
+      );
       return;
     }
 
@@ -260,10 +354,16 @@ function DashboardLayoutContent() {
       className="h-[100dvh] bg-[var(--admin-canvas)] text-[var(--admin-ink)] flex overflow-hidden transition-none"
     >
       {/* Universal Command Palette Search Modal */}
-      <CommandPalette isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+      <CommandPalette
+        isOpen={isSearchOpen}
+        onClose={() => setIsSearchOpen(false)}
+      />
 
       {/* Universal Quick Capture Modal */}
-      <QuickCaptureModal isOpen={isQuickCaptureOpen} onClose={() => setIsQuickCaptureOpen(false)} />
+      <QuickCaptureModal
+        isOpen={isQuickCaptureOpen}
+        onClose={() => setIsQuickCaptureOpen(false)}
+      />
 
       {/* ═══ Desktop Sidebar (Jira-style collapsible workspace rail) ═══ */}
       <aside
@@ -273,7 +373,9 @@ function DashboardLayoutContent() {
       >
         <div
           className={`p-3.5 border-b border-[#e3e6eb] dark:border-[#2b3039] shrink-0 flex ${
-            isDesktopCollapsed ? 'flex-col items-center gap-2' : 'items-center gap-3'
+            isDesktopCollapsed
+              ? 'flex-col items-center gap-2'
+              : 'items-center gap-3'
           }`}
         >
           <Link
@@ -281,7 +383,11 @@ function DashboardLayoutContent() {
             aria-label="Ir al inicio"
             className="size-11 shrink-0 rounded-xl border border-[#e3e6eb] dark:border-[#2b3039] bg-[#f7f8fa] dark:bg-[#101216] p-2 hover:border-[#315efb] transition-colors flex items-center justify-center cursor-pointer"
           >
-            <img src="/assets/ac-website-icon.svg" alt="AC" className="size-full object-contain" />
+            <img
+              src="/assets/ac-website-icon.svg"
+              alt="AC"
+              className="size-full object-contain"
+            />
           </Link>
 
           {!isDesktopCollapsed && (
@@ -301,10 +407,22 @@ function DashboardLayoutContent() {
             className={`${
               isDesktopCollapsed ? '' : 'ml-auto'
             } min-w-[44px] min-h-[44px] rounded-xl border border-[#e3e6eb] dark:border-[#2b3039] text-[#737b89] dark:text-[#9ca3af] hover:text-[#171a21] dark:hover:text-white hover:bg-[#f7f8fa] dark:hover:bg-[#252a32] flex items-center justify-center cursor-pointer transition-colors`}
-            aria-label={isDesktopCollapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
-            title={isDesktopCollapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
+            aria-label={
+              isDesktopCollapsed
+                ? 'Expandir menú lateral'
+                : 'Contraer menú lateral'
+            }
+            title={
+              isDesktopCollapsed
+                ? 'Expandir menú lateral'
+                : 'Contraer menú lateral'
+            }
           >
-            {isDesktopCollapsed ? <HiOutlineChevronDoubleRight /> : <HiOutlineChevronDoubleLeft />}
+            {isDesktopCollapsed ? (
+              <HiOutlineChevronDoubleRight />
+            ) : (
+              <HiOutlineChevronDoubleLeft />
+            )}
           </button>
         </div>
 
@@ -319,7 +437,8 @@ function DashboardLayoutContent() {
               {group.items.map((item) => {
                 const isActive =
                   location.pathname === item.path ||
-                  (item.path !== '/admin/panel' && location.pathname.startsWith(`${item.path}/`));
+                  (item.path !== '/admin/panel' &&
+                    location.pathname.startsWith(`${item.path}/`));
                 return (
                   <Link
                     key={item.path}
@@ -337,7 +456,11 @@ function DashboardLayoutContent() {
                     {isActive && (
                       <motion.span
                         layoutId="sidebar-active-pill"
-                        transition={{ type: 'spring', stiffness: 520, damping: 40 }}
+                        transition={{
+                          type: 'spring',
+                          stiffness: 520,
+                          damping: 40,
+                        }}
                         className="absolute inset-0 rounded-xl bg-[#171a21] dark:bg-[#f3f4f6] shadow-xs"
                       />
                     )}
@@ -371,7 +494,9 @@ function DashboardLayoutContent() {
             )}
             {!isDesktopCollapsed && (
               <span className="text-[12px] font-medium whitespace-nowrap">
-                {notifPermission === 'granted' ? 'Notificaciones activas' : 'Activar alertas'}
+                {notifPermission === 'granted'
+                  ? 'Notificaciones activas'
+                  : 'Activar alertas'}
               </span>
             )}
           </button>
@@ -382,8 +507,12 @@ function DashboardLayoutContent() {
             className={`w-full flex items-center ${
               isDesktopCollapsed ? 'justify-center px-0' : 'gap-3 px-3'
             } min-h-[44px] rounded-xl transition-colors text-[#5c6472] dark:text-amber-300 hover:bg-[#f1f3f6] dark:hover:bg-[#252a32] cursor-pointer`}
-            title={isDarkMode ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'}
-            aria-label={isDarkMode ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'}
+            title={
+              isDarkMode ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'
+            }
+            aria-label={
+              isDarkMode ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'
+            }
           >
             {isDarkMode ? (
               <HiOutlineSun className="text-lg shrink-0 text-amber-400" />
@@ -407,12 +536,18 @@ function DashboardLayoutContent() {
             aria-label="Cerrar sesión"
           >
             <HiOutlineLogout className="text-lg shrink-0" />
-            {!isDesktopCollapsed && <span className="text-[12px] font-medium">Salir</span>}
+            {!isDesktopCollapsed && (
+              <span className="text-[12px] font-medium">Salir</span>
+            )}
           </button>
 
-          <div className={`text-center select-none pt-1 ${isDesktopCollapsed ? 'hidden' : ''}`}>
+          <div
+            className={`text-center select-none pt-1 ${
+              isDesktopCollapsed ? 'hidden' : ''
+            }`}
+          >
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.4.0
+              VERSIÓN v10.5.0
             </span>
           </div>
         </div>
@@ -424,9 +559,16 @@ function DashboardLayoutContent() {
         className="lg:hidden fixed top-0 left-0 right-0 bg-white/95 dark:bg-[#181b21]/95 backdrop-blur-xl border-b border-[#e3e6eb] dark:border-[#2b3039] z-40"
       >
         <div className="min-h-16 flex items-center justify-between gap-3 px-3.5 sm:px-4">
-          <Link to="/admin/panel" className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+          <Link
+            to="/admin/panel"
+            className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer"
+          >
             <div className="size-10 rounded-xl border border-[#e3e6eb] dark:border-[#2b3039] bg-[#f7f8fa] dark:bg-[#101216] p-2 flex items-center justify-center shrink-0">
-              <img src="/assets/ac-website-icon.svg" alt="AC Logo" className="size-full object-contain" />
+              <img
+                src="/assets/ac-website-icon.svg"
+                alt="AC Logo"
+                className="size-full object-contain"
+              />
             </div>
             <div className="flex flex-col min-w-0">
               <span className="font-dm-sans font-bold text-sm sm:text-base tracking-tight text-[#171a21] dark:text-white truncate">
@@ -492,7 +634,11 @@ function DashboardLayoutContent() {
         <div className="flex items-center justify-between gap-3 p-4 border-b border-[#e3e6eb] dark:border-[#2b3039] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="size-10 rounded-xl border border-[#e3e6eb] dark:border-[#2b3039] bg-[#f7f8fa] dark:bg-[#101216] p-2 flex items-center justify-center shrink-0">
-              <img src="/assets/ac-website-icon.svg" alt="AC Logo" className="size-full object-contain" />
+              <img
+                src="/assets/ac-website-icon.svg"
+                alt="AC Logo"
+                className="size-full object-contain"
+              />
             </div>
             <div className="flex flex-col min-w-0">
               <span className="font-dm-sans font-bold text-base tracking-tight text-[#171a21] dark:text-white truncate">
@@ -523,7 +669,8 @@ function DashboardLayoutContent() {
               {group.items.map((item) => {
                 const isActive =
                   location.pathname === item.path ||
-                  (item.path !== '/admin/panel' && location.pathname.startsWith(`${item.path}/`));
+                  (item.path !== '/admin/panel' &&
+                    location.pathname.startsWith(`${item.path}/`));
                 return (
                   <Link
                     key={item.path}
@@ -536,7 +683,9 @@ function DashboardLayoutContent() {
                     }`}
                   >
                     <item.icon className="text-lg shrink-0" />
-                    <span className="text-[13px] font-medium">{item.label}</span>
+                    <span className="text-[13px] font-medium">
+                      {item.label}
+                    </span>
                   </Link>
                 );
               })}
@@ -556,7 +705,9 @@ function DashboardLayoutContent() {
               <HiOutlineBell className="text-lg text-amber-500" />
             )}
             <span className="text-[13px] font-medium text-[#171a21] dark:text-[#f3f4f6]">
-              {notifPermission === 'granted' ? 'Notificaciones activas' : 'Activar alertas'}
+              {notifPermission === 'granted'
+                ? 'Notificaciones activas'
+                : 'Activar alertas'}
             </span>
           </button>
 
@@ -565,7 +716,11 @@ function DashboardLayoutContent() {
             onClick={toggleDarkMode}
             className="w-full flex items-center gap-3 px-3 min-h-[44px] rounded-xl text-[#5c6472] dark:text-amber-400 hover:bg-[#f1f3f6] dark:hover:bg-[#252a32] transition-colors cursor-pointer"
           >
-            {isDarkMode ? <HiOutlineSun className="text-lg text-amber-400" /> : <HiOutlineMoon className="text-lg" />}
+            {isDarkMode ? (
+              <HiOutlineSun className="text-lg text-amber-400" />
+            ) : (
+              <HiOutlineMoon className="text-lg" />
+            )}
             <span className="text-[13px] font-medium text-[#171a21] dark:text-[#f3f4f6]">
               {isDarkMode ? 'Modo claro' : 'Modo oscuro'}
             </span>
@@ -582,7 +737,7 @@ function DashboardLayoutContent() {
 
           <div className="text-center select-none pt-1.5">
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.4.0
+              VERSIÓN v10.5.0
             </span>
           </div>
         </div>
@@ -594,9 +749,13 @@ function DashboardLayoutContent() {
         <header className="hidden lg:flex h-16 items-center justify-between px-6 xl:px-8 bg-white dark:bg-[#181b21] border-b border-[#e3e6eb] dark:border-[#2b3039] sticky top-0 z-30 gap-6">
           <div className="flex items-center gap-5 flex-1 min-w-0">
             <div className="flex items-center gap-2 shrink-0 text-xs">
-              <span className="font-mono text-[11px] text-[#737b89] dark:text-[#9ca3af]">Workspace</span>
+              <span className="font-mono text-[11px] text-[#737b89] dark:text-[#9ca3af]">
+                Workspace
+              </span>
               <span className="text-[#c0c5ce] dark:text-[#4b5563]">/</span>
-              <span className="font-semibold text-[#171a21] dark:text-[#f3f4f6]">{activeRouteLabel}</span>
+              <span className="font-semibold text-[#171a21] dark:text-[#f3f4f6]">
+                {activeRouteLabel}
+              </span>
             </div>
 
             <button
@@ -605,8 +764,13 @@ function DashboardLayoutContent() {
               onClick={() => setIsSearchOpen(true)}
               className="flex items-center gap-3 px-3.5 min-h-[44px] py-2 bg-[#f7f8fa] dark:bg-[#101216] hover:bg-[#eef0f4] dark:hover:bg-[#20242c] border border-[#e3e6eb] dark:border-[#2b3039] rounded-xl text-sm text-[#737b89] dark:text-[#9ca3af] max-w-md w-full transition-colors cursor-pointer"
             >
-              <HiOutlineSearch aria-hidden="true" className="text-base shrink-0" />
-              <span className="truncate">Buscar tareas, recordatorios, notas o finanzas...</span>
+              <HiOutlineSearch
+                aria-hidden="true"
+                className="text-base shrink-0"
+              />
+              <span className="truncate">
+                Buscar tareas, recordatorios, notas o finanzas...
+              </span>
               <kbd className="ml-auto px-2 py-0.5 bg-white dark:bg-[#181b21] border border-[#e3e6eb] dark:border-[#2b3039] rounded-md text-[10px] font-mono shrink-0">
                 Ctrl K
               </kbd>
@@ -628,7 +792,9 @@ function DashboardLayoutContent() {
               type="button"
               onClick={toggleDarkMode}
               className="flex items-center gap-2 px-3.5 min-h-[44px] py-2 bg-[#f7f8fa] dark:bg-[#101216] hover:bg-[#eef0f4] dark:hover:bg-[#20242c] rounded-xl border border-[#e3e6eb] dark:border-[#2b3039] text-xs font-medium text-[#171a21] dark:text-[#f3f4f6] transition-colors cursor-pointer"
-              title={isDarkMode ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'}
+              title={
+                isDarkMode ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'
+              }
             >
               {isDarkMode ? (
                 <>
@@ -675,7 +841,8 @@ function DashboardLayoutContent() {
             const isActive =
               item.path &&
               (location.pathname === item.path ||
-                (item.path !== '/admin/panel' && location.pathname.startsWith(`${item.path}/`)));
+                (item.path !== '/admin/panel' &&
+                  location.pathname.startsWith(`${item.path}/`)));
             if (!item.path) {
               return (
                 <button
@@ -685,7 +852,9 @@ function DashboardLayoutContent() {
                   className="flex flex-col items-center justify-center gap-0.5 px-3 min-h-[44px] py-1.5 rounded-xl transition-all active:scale-95 text-[#737b89] dark:text-[#9ca3af] cursor-pointer"
                 >
                   <item.icon className="text-xl" />
-                  <span className="font-mono text-[10px] font-medium">{item.label}</span>
+                  <span className="font-mono text-[10px] font-medium">
+                    {item.label}
+                  </span>
                 </button>
               );
             }
@@ -706,7 +875,9 @@ function DashboardLayoutContent() {
                   />
                 )}
                 <item.icon className="text-xl" />
-                <span className="font-mono text-[10px] font-medium">{item.label}</span>
+                <span className="font-mono text-[10px] font-medium">
+                  {item.label}
+                </span>
               </Link>
             );
           })}
