@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/ac-website-icon.svg" alt="Logo" width="100" />
   
-  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.5.1) 🔍✨
+  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.6.0) 🔍✨
   
   **Welcome to my personal ecosystem: a professional portfolio and a custom productivity hub.**  
   Built with UX/UI best practices, premium design, and a focus on mobile-first efficiency.
@@ -16,11 +16,15 @@
 
 ---
 
-## 🚀 Overview (Version 10.5.1)
+## 🚀 Overview (Version 10.6.0)
 
 This repository hosts a dual-purpose platform:
 1. **Professional Portfolio & Organic Acquisition Engine:** An interactive technical CV & automated B2B lead-generation hub featuring programmatic SEO service/location pages, technical guides, static HTML prerendering, interactive diagnostic/estimator/QA tools, a zero-cost guided scope assistant, and IndexNow auto-indexing.
-2. **Personal Panel PWA (v10.5.1):** An executive personal operating system featuring:
+2. **Personal Panel PWA (v10.6.0):** An executive personal operating system featuring:
+   * **Optimización Móvil del Escáner de Tickets, Buscador Inteligente de Mandado y Módulo de Compras (`MandadoScannerModal.tsx`, `MandadoModal.tsx`, `CustomSelect.tsx`, `Compras.tsx`, `src/lib/mandadoSearch.ts` — `v10.6.0`):**
+     * **Escáner de Tickets sin Filas Manuales & Estado Automático Real:** Se retira la captura manual del escáner móvil para enfocarlo 100% en visión por cámara/ticket; los productos detectados como `+ Nuevo` en tickets y compras ya inician automáticamente en `✓ Ya comprado` (registrando gastos en Finanzas sin edición manual fila por fila), e incluyen referencia visible `Ticket: <nombre detectado>` y suma total activa en vivo.
+     * **Selector Buscable en Catálogo (`CustomSelect` + `mandadoSearch.ts`):** Búsqueda instantánea multi-palabra, insensible a acentos y con normalización de plurales en español (`crema cacahuate` → `Crema de cacahuate`, `limones` → `Limón`), mostrando estado (`Pendiente` / `Comprado`), tienda, último precio y stock actual dentro del selector del escáner y del buscador principal de Mandado.
+     * **Saneamiento de Cantidades Agotadas y Ergonomía Móvil:** Evita heredar `"0"` o `"0 (Agotado)"` al surtir productos previamente agotados (limpiando el flag agotado al comprarse), compacta la vista previa de foto y cuadrículas 2 columnas en móvil (`Cantidad` + `Precio`), incorpora botón `✕` de limpieza en 1 toque, auto-limpieza tras aplicar escaneo, sub-modal de 4 partes para alta/edición con **detector en vivo de duplicados**, y armonización completa de `Compras.tsx` sobre `WorkspacePrimitives` con edición directa.
    * **Planificador de Dieta Diaria y Semanal en Módulo de Recetas (`Recetas.tsx`, `src/lib/dietPlan.ts`, `CommandPalette.tsx` — `v10.5.0`):**
      * **Configuración por Día y Tiempos de Comida:** Nueva pestaña **Mi Dieta** dentro de `/admin/panel/recetas` para asignar múltiples platillos en **Desayuno, Comida, Cena y Colación / Snack** por cada día de la semana (`Lunes` a `Domingo`) directamente desde tus recetas registradas, con nota opcional de porción/gramaje.
      * **Vista Día, Tablero Semanal, Copiado Rápido e Insumos:** Alternancia entre menú detallado del día y vista de 7 columnas (`Tablero | Lista`), acción **Copiar día a...** para replicar un menú en varios días con 1 clic, **Limpiar día** con `Deshacer`, modal de lectura rápida al tocar cualquier platillo y concentrado de **Ingredientes del día**.
@@ -252,9 +256,9 @@ The productivity hub is a mobile-optimized private dashboard with 12 specialized
 
 ---
 
-## ✨ Design System & Master UX Specs (v10.5.1)
+## ✨ Design System & Master UX Specs (v10.6.0)
 
-*   🏷️ **Automatic Commit-Based Versioning (`v10.5.1`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
+*   🏷️ **Automatic Commit-Based Versioning (`v10.6.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
 *   📌 **Sincronización Inteligente de Elementos Fijados:** Los elementos completados o eliminados (tareas terminadas, deudas liquidadas, compras realizadas o registros borrados) se purgan automáticamente de los elementos fijados tanto en Supabase como en la vista de inicio, y la navegación dirige con precisión a sus respectivos módulos sin forzar modales.
 *   📲 **Soporte Apple Web Push en Segundo Plano (iOS / Móvil):** Arquitectura VAPID con suscripción automática del dispositivo y despacho de notificaciones Push diarias a las 08:00 AM para tareas vencidas, riegos de plantas y eventos.
 *   🕒 **Historial de Compras por Producto de Mandado:** Registro y consulta de fechas históricas de compra por cada producto del mandado quincenal e insumos con acceso directo junto a las acciones de editar y eliminar.

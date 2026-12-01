@@ -9,14 +9,19 @@ import {
   HiOutlineKey,
   HiOutlineExclamationCircle,
   HiOutlineTrash,
-  HiOutlinePlus,
   HiOutlineCheck,
 } from 'react-icons/hi';
 import { supabase } from '@/lib/supabase';
 import { invalidateCache } from '@/lib/cache';
 import { useToast } from '@/components/common/ToastContext';
-import CustomSelect from '@/components/common/CustomSelect';
+import CustomSelect, { type Option as SelectOption } from '@/components/common/CustomSelect';
 import { useAccessibleModal } from '@/components/common/modals/Modal';
+import {
+  isExhaustedStockQuantity,
+  normalizeMandadoText,
+  sanitizePurchaseQuantity,
+  scoreMandadoMatch,
+} from '@/lib/mandadoSearch';
 
 interface MandadoScannerModalProps {
   isOpen: boolean;
@@ -37,12 +42,15 @@ interface CatalogMandadoItem {
 }
 
 type DraftAction = 'complete' | 'add';
+type SourceType = 'ticket' | 'productos' | 'lista';
 
 interface DraftMandadoItem {
   uid: string;
   enabled: boolean;
   action: DraftAction;
   matchedId: string;
+  detectedRawName: string;
+  detectedPrice: string;
   name: string;
   price: string;
   quantity: string;
@@ -64,8 +72,20 @@ const EXCLUDED_MODEL_KEYWORDS = [
 ];
 const PREFERRED_VISION_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 
-const normalize = (s: string | null | undefined) =>
-  (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+const SOURCE_LABELS: Record<SourceType, { label: string; tone: string }> = {
+  ticket: {
+    label: '🧾 Ticket',
+    tone: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  },
+  productos: {
+    label: '🛍️ Productos',
+    tone: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  },
+  lista: {
+    label: '📝 Lista por comprar',
+    tone: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  },
+};
 
 function isMandadoItem(item: CatalogMandadoItem): boolean {
   if (item.type === 'semanal' || item.type === 'quincenal' || item.type === 'ocasional') return true;
@@ -156,14 +176,14 @@ function buildMandadoLocation(
 ): string {
   const catText = category === 'comida' ? '🍔 Comida' : '🛒 Insumos';
   const freqText = frequency === 'semanal' ? '🥗 Semanal' : '📦 Hasta Agotar';
-  const cantText = quantity.trim() ? ` | Cant: ${quantity.trim()}` : '';
+  const cleanQty = sanitizePurchaseQuantity(quantity);
+  const cantText = cleanQty ? ` | Cant: ${cleanQty}` : '';
   const cleanStore = store.trim();
   return cleanStore ? `${catText} | ${freqText}${cantText} — ${cleanStore}` : `${catText} | ${freqText}${cantText}`;
 }
 
 /**
- * Compresses an image file purely in the browser (max 1200px, JPEG 0.78)
- * without uploading anything to Supabase Storage (0 bytes stored).
+ * Comprime la imagen en memoria (máx 1200px, JPEG 0.78) sin subir archivos a almacenamiento externo.
  */
 async function compressImageToBase64(file: File): Promise<{ base64: string; previewUrl: string }> {
   return new Promise((resolve, reject) => {
@@ -220,7 +240,7 @@ async function resolveVisionModels(apiKey: string): Promise<string[]> {
       }
     }
   } catch {
-    // Fall back to static list on network/discovery failure
+    // Usar lista estática si falla el descubrimiento
   }
 
   const prioritized = PREFERRED_VISION_MODELS.filter(
@@ -243,7 +263,7 @@ function saveStoredGeminiApiKey(key: string): void {
   try {
     localStorage.setItem('ac_gemini_api_key', key);
   } catch {
-    // Ignore storage errors in private browsing mode
+    // Ignorar errores en navegación privada
   }
 }
 
@@ -261,6 +281,7 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
   const [applying, setApplying] = useState(false);
   const [draftItems, setDraftItems] = useState<DraftMandadoItem[]>([]);
   const [detectedStore, setDetectedStore] = useState('');
+  const [detectedSourceType, setDetectedSourceType] = useState<SourceType>('ticket');
   const [recordInFinances, setRecordInFinances] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [showKeyInput, setShowKeyInput] = useState(false);
@@ -271,6 +292,7 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
     setPreviewUrl(null);
     setDraftItems([]);
     setDetectedStore('');
+    setDetectedSourceType('ticket');
     setRecordInFinances(false);
     setScanError(null);
     setShowKeyInput(false);
@@ -294,7 +316,7 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
         const onlyMandado = raw.filter(isMandadoItem);
         const deduped = onlyMandado.filter(
           (item, index, self) =>
-            index === self.findIndex((t) => normalize(t.name) === normalize(item.name))
+            index === self.findIndex((t) => normalizeMandadoText(t.name) === normalizeMandadoText(item.name))
         );
         setCatalog(deduped);
         setLoadingCatalog(false);
@@ -304,24 +326,70 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
     };
   }, [isOpen]);
 
-  const catalogSelectOptions = useMemo(() => {
-    const pendingFirst = [...catalog].sort((a, b) => Number(a.bought) - Number(b.bought));
-    return pendingFirst.map((c) => ({
-      value: c.id,
-      label: `${c.name} ${c.bought ? '(Ya comprado)' : '(Pendiente)'}`,
-    }));
+  const catalogSelectOptions = useMemo<SelectOption[]>(() => {
+    const sorted = [...catalog].sort((a, b) => {
+      if (a.bought !== b.bought) return Number(a.bought) - Number(b.bought);
+      return a.name.localeCompare(b.name, 'es');
+    });
+
+    return sorted.map((c) => {
+      const catLabel = getItemCategory(c) === 'comida' ? '🍔 Comida' : '🛒 Insumos';
+      const store = getCleanStoreLocation(c.location);
+      const rawQty = getItemQuantity(c);
+      const cleanQty = sanitizePurchaseQuantity(rawQty);
+      const exhausted = isExhaustedStockQuantity(rawQty);
+
+      const subtitleParts = [catLabel];
+      if (store) subtitleParts.push(store);
+      if (c.price !== null && c.price !== undefined) subtitleParts.push(`$${c.price.toLocaleString()}`);
+      if (exhausted) subtitleParts.push('⚠️ Agotado');
+      else if (cleanQty) subtitleParts.push(`Stock: ${cleanQty}`);
+
+      return {
+        value: c.id,
+        label: c.name,
+        subtitle: subtitleParts.join(' · '),
+        badge: c.bought ? 'Comprado' : 'Pendiente',
+        badgeTone: c.bought ? 'emerald' : 'amber',
+        keywords: `${c.location || ''} ${c.bought ? 'comprado' : 'pendiente faltan por comprar'} ${
+          exhausted ? 'agotado sin stock' : ''
+        }`,
+      };
+    });
   }, [catalog]);
 
-  const summaryCounts = useMemo(() => {
+  const summaryStats = useMemo(() => {
     let toComplete = 0;
     let toAdd = 0;
+    let totalAmount = 0;
+    let enabledRows = 0;
+
     for (const d of draftItems) {
       if (!d.enabled) continue;
+      enabledRows++;
+      const parsed = d.price ? parseFloat(d.price) : 0;
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        totalAmount += parsed;
+      }
       if (d.action === 'complete' && d.matchedId) toComplete++;
       else if (d.action === 'add' && d.name.trim()) toAdd++;
     }
-    return { toComplete, toAdd, total: toComplete + toAdd };
+
+    return {
+      toComplete,
+      toAdd,
+      total: toComplete + toAdd,
+      enabledRows,
+      totalAmount,
+    };
   }, [draftItems]);
+
+  const allEnabled = draftItems.length > 0 && draftItems.every((d) => d.enabled);
+
+  const toggleAllDrafts = () => {
+    const nextState = !allEnabled;
+    setDraftItems((prev) => prev.map((item) => ({ ...item, enabled: nextState })));
+  };
 
   const handleSaveApiKey = () => {
     const trimmed = keyDraft.trim();
@@ -334,14 +402,21 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
   };
 
   const findCatalogMatchByName = (name: string): CatalogMandadoItem | undefined => {
-    const n = normalize(name);
-    if (!n) return undefined;
-    const exact = catalog.find((c) => normalize(c.name) === n);
-    if (exact) return exact;
-    return catalog.find((c) => {
-      const cn = normalize(c.name);
-      return cn.length >= 4 && (cn.includes(n) || n.includes(cn));
-    });
+    if (!normalizeMandadoText(name)) return undefined;
+    let bestItem: CatalogMandadoItem | undefined;
+    let bestScore = 0;
+
+    for (const item of catalog) {
+      const score = scoreMandadoMatch(name, item.name);
+      if (score >= 72) {
+        if (score > bestScore || (score === bestScore && !item.bought && bestItem?.bought)) {
+          bestScore = score;
+          bestItem = item;
+        }
+      }
+    }
+
+    return bestItem;
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -368,7 +443,7 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
       setPreviewUrl(compressedPreview);
 
       const catalogSummary = catalog
-        .slice(0, 120)
+        .slice(0, 300)
         .map((c) => `- id:"${c.id}" | "${c.name}" | ${c.bought ? 'comprado' : 'pendiente'} | ${getItemCategory(c)}`)
         .join('\n');
 
@@ -398,6 +473,7 @@ Reglas:
 - Si la imagen es un TICKET o PRODUCTOS ya comprados y un producto coincide claramente con uno del catálogo, usa action="complete" y coloca su matchedId exacto. Si NO existe en el catálogo, sugiere action="add" y matchedId=null.
 - Si la imagen es una LISTA escrita de cosas por comprar, sugiere action="add" para productos nuevos (o si ya está en catálogo y sigue pendiente, matchedId=id).
 - Convierte abreviaturas de tickets (ej. "PECHUGA PLLO 1KG" -> "Pechuga de pollo").
+- Si no aparece peso o cantidad en el ticket, devuelve quantity="" (nunca inventes "0").
 - Ignora totales, IVA, cambio, folio, fechas, direcciones y líneas que no sean productos.
 - Clasifica category en "comida" (alimentos/bebidas) o "insumos" (limpieza/hogar/higiene).`;
 
@@ -474,8 +550,14 @@ Reglas:
       }
 
       const storeStr = String(parsedJson.store || '').trim();
-      const sourceType = parsedJson.sourceType === 'lista' ? 'lista' : parsedJson.sourceType === 'productos' ? 'productos' : 'ticket';
+      const sourceType: SourceType =
+        parsedJson.sourceType === 'lista'
+          ? 'lista'
+          : parsedJson.sourceType === 'productos'
+          ? 'productos'
+          : 'ticket';
       setDetectedStore(storeStr);
+      setDetectedSourceType(sourceType);
 
       let hasAnyPrice = false;
       const mapped: DraftMandadoItem[] = parsedJson.items
@@ -488,32 +570,40 @@ Reglas:
             Boolean(matched) && (it.action === 'complete' || sourceType !== 'lista');
 
           const priceNum = Number(it.price);
-          if (!Number.isNaN(priceNum) && priceNum > 0) hasAnyPrice = true;
+          const ticketPriceStr = !Number.isNaN(priceNum) && priceNum > 0 ? String(priceNum) : '';
+          if (ticketPriceStr) hasAnyPrice = true;
 
-          const matchedPrice = matched?.price !== null && matched?.price !== undefined ? String(matched.price) : '';
-          const priceStr = !Number.isNaN(priceNum) && priceNum > 0 ? String(priceNum) : matchedPrice;
+          const matchedPrice =
+            matched?.price !== null && matched?.price !== undefined ? String(matched.price) : '';
+          const priceStr = ticketPriceStr || matchedPrice;
+
+          // Sanitizar cantidades agotadas ("0", "0 (Agotado)") para nunca prellenar una compra con "0"
+          const ticketQtyClean = sanitizePurchaseQuantity(String(it.quantity || ''));
+          const catalogQtyClean = matched ? sanitizePurchaseQuantity(getItemQuantity(matched)) : '';
 
           return {
             uid: makeUid(),
             enabled: true,
             action: suggestedComplete ? 'complete' : 'add',
             matchedId: matched ? matched.id : catalog[0]?.id || '',
+            detectedRawName: cleanName,
+            detectedPrice: ticketPriceStr,
             name: cleanName,
             price: priceStr,
-            quantity: String(it.quantity || '').trim() || (matched ? getItemQuantity(matched) : ''),
+            quantity: ticketQtyClean || catalogQtyClean,
             category: it.category === 'insumos' ? 'insumos' : 'comida',
             frequency: it.frequency === 'semanal' ? 'semanal' : 'ocasional',
-            initialStatus: sourceType === 'lista' ? 'pending' : 'pending',
+            initialStatus: sourceType === 'lista' ? 'pending' : 'bought',
           };
         });
 
-      setRecordInFinances(sourceType === 'ticket' && hasAnyPrice);
+      setRecordInFinances(sourceType !== 'lista' && hasAnyPrice);
       setDraftItems(mapped);
 
       if (mapped.length === 0) {
-        toast.info('No se detectaron artículos; puedes agregarlos manualmente.');
+        toast.info('No se detectaron productos claros en la foto. Intenta con mejor iluminación o encuadre.');
       } else {
-        toast.success(`Lista preliminar lista (${mapped.length} artículos). Revisa y ajusta ✨`);
+        toast.success(`Lista preliminar lista (${mapped.length} artículos). Revisa y confirma ✨`);
       }
     } catch (err: any) {
       const msg = err?.message || 'No se pudo procesar la imagen.';
@@ -535,11 +625,18 @@ Reglas:
         if (patch.action === 'complete' && !updated.matchedId && catalog[0]?.id) {
           updated.matchedId = catalog[0].id;
         }
+        if (patch.action === 'add' && !updated.name.trim() && updated.detectedRawName) {
+          updated.name = updated.detectedRawName;
+        }
         if (patch.matchedId) {
           const catItem = catalog.find((c) => c.id === patch.matchedId);
           if (catItem) {
-            if (!updated.quantity) updated.quantity = getItemQuantity(catItem);
-            if (!updated.price && catItem.price !== null) updated.price = String(catItem.price);
+            if (!sanitizePurchaseQuantity(updated.quantity)) {
+              updated.quantity = sanitizePurchaseQuantity(getItemQuantity(catItem));
+            }
+            if (!updated.detectedPrice && (!updated.price || Number(updated.price) <= 0) && catItem.price !== null) {
+              updated.price = String(catItem.price);
+            }
           }
         }
         return updated;
@@ -549,24 +646,6 @@ Reglas:
 
   const removeDraft = (uid: string) => {
     setDraftItems((prev) => prev.filter((item) => item.uid !== uid));
-  };
-
-  const addManualDraft = () => {
-    setDraftItems((prev) => [
-      ...prev,
-      {
-        uid: makeUid(),
-        enabled: true,
-        action: 'add',
-        matchedId: catalog[0]?.id || '',
-        name: '',
-        price: '',
-        quantity: '',
-        category: 'comida',
-        frequency: 'semanal',
-        initialStatus: 'pending',
-      },
-    ]);
   };
 
   const handleApplyChanges = async (e: React.FormEvent) => {
@@ -606,7 +685,9 @@ Reglas:
 
           const cat = getItemCategory(existing);
           const freq = getItemType(existing);
-          const qty = row.quantity.trim() || getItemQuantity(existing);
+          // Limpiar estado previo "0 (Agotado)" si no viene cantidad nueva del ticket
+          const prevQtyClean = sanitizePurchaseQuantity(getItemQuantity(existing));
+          const qty = sanitizePurchaseQuantity(row.quantity) || prevQtyClean;
           const storeToUse = detectedStore.trim() || getCleanStoreLocation(existing.location);
           const finalPrice = validPrice ?? existing.price ?? 0;
 
@@ -659,7 +740,7 @@ Reglas:
         } else if (row.action === 'add' && row.name.trim()) {
           const cleanName = row.name.trim();
           const storeToUse = detectedStore.trim();
-          const qty = row.quantity.trim();
+          const qty = sanitizePurchaseQuantity(row.quantity);
           const boughtNow = row.initialStatus === 'bought';
           const finalPrice = validPrice;
 
@@ -720,6 +801,7 @@ Reglas:
       invalidateCache('dashboard');
       invalidateCache('search_global');
       invalidateCache('calendario_360');
+      invalidateCache('ai_db_snapshot');
       if (recordedExpenses > 0) {
         window.dispatchEvent(new Event('ac_finance_changed'));
       }
@@ -743,7 +825,7 @@ Reglas:
     <AnimatePresence>
       {isOpen && (
         <div
-          className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-6 overflow-y-auto bg-black/60 backdrop-blur-md cursor-pointer"
+          className="fixed inset-0 z-[10000] flex items-center justify-center p-2 sm:p-6 overflow-y-auto bg-black/60 backdrop-blur-md cursor-pointer"
           onClick={(e) => {
             if (e.target === e.currentTarget && !applying) resetAndClose();
           }}
@@ -758,19 +840,19 @@ Reglas:
             initial={{ opacity: 0, scale: 0.95, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 18 }}
-            className="bg-white dark:bg-gray-900 rounded-[2rem] sm:rounded-[2.5rem] max-h-[92vh] flex flex-col max-w-3xl w-full border border-gray-100 dark:border-gray-800 shadow-2xl cursor-default overflow-hidden outline-none"
+            className="bg-white dark:bg-gray-900 rounded-[1.5rem] sm:rounded-[2.5rem] h-[94vh] sm:h-auto sm:max-h-[92vh] flex flex-col max-w-3xl w-full border border-gray-100 dark:border-gray-800 shadow-2xl cursor-default overflow-hidden outline-none"
           >
-            {/* 1. Sticky Header */}
-            <div className="flex items-center justify-between gap-3 p-5 sm:p-7 pb-4 border-b border-gray-100 dark:border-gray-800 shrink-0">
+            {/* 1. Cabecera Fija */}
+            <div className="flex items-center justify-between gap-3 p-4 sm:p-7 sm:pb-4 border-b border-gray-100 dark:border-gray-800 shrink-0">
               <div className="min-w-0">
                 <h2
                   id="mandado-scanner-title"
-                  className="font-dm-sans text-xl sm:text-2xl font-bold text-gray-900 dark:text-white truncate"
+                  className="font-dm-sans text-lg sm:text-2xl font-bold text-gray-900 dark:text-white truncate"
                 >
                   Escáner de Mandado
                 </h2>
                 <p className="font-inter text-xs text-gray-400 truncate">
-                  Detecta productos desde una foto para ajustar manualmente antes de guardar.
+                  Escanea tickets, productos o listas contra tu catálogo de {catalog.length} artículos.
                 </p>
               </div>
               <button
@@ -784,9 +866,9 @@ Reglas:
               </button>
             </div>
 
-            {/* 2. Scrollable Body */}
+            {/* 2. Cuerpo Scrollable */}
             <form onSubmit={handleApplyChanges} className="flex flex-col flex-1 min-h-0">
-              <div className="p-4 sm:p-7 overflow-y-auto flex-1 min-h-0 space-y-5">
+              <div className="p-3.5 sm:p-7 overflow-y-auto flex-1 min-h-0 space-y-4 overscroll-contain">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -795,39 +877,57 @@ Reglas:
                   className="hidden"
                 />
 
-                {/* Capture Trigger */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                {/* Barra compacta de foto cuando ya hay análisis listo, o tarjeta amplia inicial */}
+                {previewUrl && !analyzing ? (
+                  <div className="flex items-center justify-between gap-3 p-2.5 sm:p-3 rounded-2xl bg-gray-50/90 dark:bg-gray-800/70 border border-gray-200/70 dark:border-gray-700/70">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={previewUrl}
+                        alt="Ticket o lista analizada"
+                        className="size-12 sm:size-14 rounded-xl object-cover border border-gray-200 dark:border-gray-700 shrink-0 bg-black/5"
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-md font-syne text-[10px] font-bold uppercase tracking-wider ${SOURCE_LABELS[detectedSourceType].tone}`}
+                        >
+                          {SOURCE_LABELS[detectedSourceType].label}
+                        </span>
+                        <p className="font-inter text-xs text-gray-500 dark:text-gray-400 truncate">
+                          {detectedStore ? `Tienda: ${detectedStore}` : 'Imagen procesada con IA'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loadingCatalog}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-emerald-500 text-gray-700 dark:text-gray-200 font-syne text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
+                    >
+                      <HiOutlineCamera className="text-base text-emerald-500" />
+                      <span>Cambiar foto</span>
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
                     disabled={analyzing || loadingCatalog}
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 min-h-[48px] py-3.5 px-5 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-emerald-500 bg-gray-50/70 dark:bg-gray-800/60 transition-all flex items-center justify-center gap-2.5 text-gray-700 dark:text-gray-200 font-syne text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                    className="w-full min-h-[112px] py-5 px-5 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-emerald-500 bg-gray-50/70 dark:bg-gray-800/60 transition-all flex flex-col sm:flex-row items-center justify-center gap-2.5 text-gray-700 dark:text-gray-200 font-syne text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 text-center"
                   >
                     {analyzing ? (
                       <>
-                        <div className="size-4 border-2 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
-                        <span>Analizando imagen contra tu mandado...</span>
+                        <div className="size-5 border-2 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
+                        <span>Analizando ticket contra tu mandado...</span>
                       </>
                     ) : (
                       <>
-                        <HiOutlineCamera className="text-xl text-emerald-500 shrink-0" />
+                        <HiOutlineCamera className="text-2xl text-emerald-500 shrink-0" />
                         <span>Usar cámara de tu dispositivo o subir foto</span>
-                        <HiOutlineUpload className="text-base opacity-60 shrink-0" />
+                        <HiOutlineUpload className="text-base opacity-60 shrink-0 hidden sm:inline" />
                       </>
                     )}
                   </button>
-
-                  {draftItems.length === 0 && !analyzing && (
-                    <button
-                      type="button"
-                      onClick={addManualDraft}
-                      className="min-h-[48px] px-4 py-3 rounded-2xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-syne text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-all"
-                    >
-                      <HiOutlinePlus className="text-base" />
-                      <span>Manual</span>
-                    </button>
-                  )}
-                </div>
+                )}
 
                 {scanError && (
                   <div
@@ -841,7 +941,7 @@ Reglas:
                         <button
                           type="button"
                           onClick={() => setShowKeyInput(true)}
-                          className="inline-flex items-center gap-1.5 font-syne text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-200 underline cursor-pointer"
+                          className="inline-flex items-center gap-1.5 font-syne text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-200 underline cursor-pointer min-h-[36px]"
                         >
                           <HiOutlineKey className="text-xs" />
                           <span>Configurar o cambiar clave Gemini</span>
@@ -856,13 +956,13 @@ Reglas:
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-syne text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
                         <HiOutlineKey className="text-sm" />
-                        <span>Clave Gemini API (Gratis)</span>
+                        <span>Clave Gemini API</span>
                       </span>
                       <a
                         href="https://aistudio.google.com/app/apikey"
                         target="_blank"
                         rel="noreferrer"
-                        className="font-syne text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-200 underline"
+                        className="font-syne text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-200 underline cursor-pointer"
                       >
                         Obtener clave
                       </a>
@@ -886,28 +986,37 @@ Reglas:
                   </div>
                 )}
 
-                {previewUrl && (
-                  <div className="rounded-2xl overflow-hidden border border-gray-100 dark:border-gray-800 max-h-40 bg-black/5 flex items-center justify-center">
-                    <img src={previewUrl} alt="Vista previa analizada" className="max-h-40 object-contain" />
-                  </div>
-                )}
-
-                {/* Editable Preliminary List */}
+                {/* Lista Preliminar Editable */}
                 {draftItems.length > 0 && (
-                  <div className="space-y-4">
-                    {/* Preliminary Toolbar */}
+                  <div className="space-y-3.5">
+                    {/* Barra de control preliminar */}
                     <div className="p-3.5 sm:p-4 rounded-2xl bg-gray-50/90 dark:bg-gray-800/60 border border-gray-200/70 dark:border-gray-700/70 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">
-                          Lista Preliminar ({draftItems.length} detectados)
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">
+                            {summaryStats.enabledRows} de {draftItems.length} activos
+                          </span>
+                          <button
+                            type="button"
+                            onClick={toggleAllDrafts}
+                            className="px-2 py-0.5 rounded-md bg-gray-200/70 dark:bg-gray-700 text-gray-700 dark:text-gray-200 font-syne text-[9px] font-bold uppercase tracking-wider cursor-pointer hover:opacity-80"
+                          >
+                            {allEnabled ? 'Desmarcar' : 'Marcar todos'}
+                          </button>
+                        </div>
+
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-syne text-[10px] font-bold uppercase tracking-wider">
-                            ✓ {summaryCounts.toComplete} completar
+                            ✓ {summaryStats.toComplete} completar
                           </span>
                           <span className="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-700 dark:text-sky-300 font-syne text-[10px] font-bold uppercase tracking-wider">
-                            + {summaryCounts.toAdd} nuevos
+                            + {summaryStats.toAdd} nuevos
                           </span>
+                          {summaryStats.totalAmount > 0 && (
+                            <span className="px-2.5 py-1 rounded-lg bg-black/5 dark:bg-white/10 text-gray-900 dark:text-white font-dm-sans text-xs font-bold">
+                              Total: ${summaryStats.totalAmount.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -924,15 +1033,15 @@ Reglas:
                             type="text"
                             value={detectedStore}
                             onChange={(e) => setDetectedStore(e.target.value)}
-                            placeholder="Ej. Walmart, Costco, Mercado..."
-                            className="w-full px-3.5 min-h-[44px] py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-emerald-500 font-inter text-xs text-gray-900 dark:text-white"
+                            placeholder="Walmart, Costco, HEB, Mercado..."
+                            className="w-full px-3.5 min-h-[44px] py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-emerald-500 font-inter text-xs sm:text-sm text-gray-900 dark:text-white"
                           />
                         </div>
 
                         <div className="flex items-center justify-between gap-3 pt-1 sm:pt-4">
                           <span
                             className="font-inter text-xs font-medium text-gray-700 dark:text-gray-300"
-                            title="Si está activo, los productos marcados como completados con precio mayor a 0 también se registrarán en Finanzas."
+                            title="Si está activo, los productos comprados con precio mayor a 0 también se registrarán en Finanzas."
                           >
                             Registrar precios en Finanzas
                           </span>
@@ -956,12 +1065,12 @@ Reglas:
                       </div>
                     </div>
 
-                    {/* Draft Rows */}
-                    <div className="space-y-3">
+                    {/* Tarjetas de Productos Detectados */}
+                    <div className="space-y-2.5">
                       {draftItems.map((row) => (
                         <div
                           key={row.uid}
-                          className={`p-3.5 sm:p-4 rounded-2xl border transition-all space-y-3 ${
+                          className={`p-3 sm:p-4 rounded-2xl border transition-all space-y-2.5 ${
                             row.enabled
                               ? row.action === 'complete'
                                 ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/40'
@@ -969,14 +1078,14 @@ Reglas:
                               : 'bg-gray-50/60 dark:bg-gray-900/40 border-gray-100 dark:border-gray-800/60 opacity-55'
                           }`}
                         >
-                          {/* Row Header: Enable Checkbox + Mode Switcher + Delete */}
-                          <div className="flex flex-wrap items-center justify-between gap-2">
+                          {/* Encabezado de Fila */}
+                          <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0 flex-1">
                               <button
                                 type="button"
                                 role="checkbox"
                                 aria-checked={row.enabled}
-                                aria-label={`Incluir ${row.name || 'artículo'}`}
+                                aria-label={`Incluir ${row.name || row.detectedRawName || 'artículo'}`}
                                 onClick={() => updateDraft(row.uid, { enabled: !row.enabled })}
                                 className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer shrink-0"
                               >
@@ -991,13 +1100,13 @@ Reglas:
                                 </span>
                               </button>
 
-                              {/* Action Pills */}
+                              {/* Selector de Acción */}
                               <div className="grid grid-cols-2 gap-1 bg-gray-100 dark:bg-gray-800 p-1 rounded-xl flex-1 max-w-xs">
                                 <button
                                   type="button"
                                   disabled={catalog.length === 0}
                                   onClick={() => updateDraft(row.uid, { action: 'complete' })}
-                                  className={`min-h-[36px] px-2.5 py-1 rounded-lg font-syne text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                                  className={`min-h-[38px] px-2.5 py-1 rounded-lg font-syne text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                                     row.action === 'complete'
                                       ? 'bg-emerald-600 text-white shadow-xs'
                                       : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white'
@@ -1008,7 +1117,7 @@ Reglas:
                                 <button
                                   type="button"
                                   onClick={() => updateDraft(row.uid, { action: 'add' })}
-                                  className={`min-h-[36px] px-2.5 py-1 rounded-lg font-syne text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                                  className={`min-h-[38px] px-2.5 py-1 rounded-lg font-syne text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
                                     row.action === 'add'
                                       ? 'bg-sky-600 text-white shadow-xs'
                                       : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white'
@@ -1030,21 +1139,33 @@ Reglas:
                             </button>
                           </div>
 
-                          {/* Row Body */}
+                          {/* Campos según acción */}
                           {row.action === 'complete' ? (
-                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                              <div className="sm:col-span-6">
-                                <label className="block font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-1">
-                                  Producto en tu Mandado
-                                </label>
+                            <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+                              <div className="col-span-2 sm:col-span-6 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <label className="block font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400">
+                                    Producto en tu Mandado
+                                  </label>
+                                  {row.detectedRawName && (
+                                    <span
+                                      className="font-inter text-[10px] text-gray-500 dark:text-gray-400 bg-black/5 dark:bg-white/10 px-2 py-0.5 rounded-md truncate max-w-[175px]"
+                                      title={`Detectado originalmente: ${row.detectedRawName}`}
+                                    >
+                                      Ticket: {row.detectedRawName}
+                                    </span>
+                                  )}
+                                </div>
                                 <CustomSelect
                                   value={row.matchedId}
                                   onChange={(val) => updateDraft(row.uid, { matchedId: val })}
                                   options={catalogSelectOptions}
+                                  searchable
+                                  searchPlaceholder="Buscar producto en tu mandado..."
                                 />
                               </div>
 
-                              <div className="sm:col-span-3">
+                              <div className="col-span-1 sm:col-span-3">
                                 <label className="block font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-1">
                                   Cantidad
                                 </label>
@@ -1052,12 +1173,12 @@ Reglas:
                                   type="text"
                                   value={row.quantity}
                                   onChange={(e) => updateDraft(row.uid, { quantity: e.target.value })}
-                                  placeholder="Ej. 1 kg"
-                                  className="w-full px-3.5 min-h-[48px] py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-emerald-500 font-inter text-sm text-gray-900 dark:text-white"
+                                  placeholder="1 kg, 2 pzas..."
+                                  className="w-full px-3 min-h-[48px] py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-emerald-500 font-inter text-sm text-gray-900 dark:text-white"
                                 />
                               </div>
 
-                              <div className="sm:col-span-3">
+                              <div className="col-span-1 sm:col-span-3">
                                 <label className="block font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-1">
                                   Precio ($)
                                 </label>
@@ -1067,14 +1188,14 @@ Reglas:
                                   value={row.price}
                                   onChange={(e) => updateDraft(row.uid, { price: e.target.value })}
                                   placeholder="0.00"
-                                  className="w-full px-3.5 min-h-[48px] py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-emerald-500 font-dm-sans font-bold text-sm text-gray-900 dark:text-white"
+                                  className="w-full px-3 min-h-[48px] py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-emerald-500 font-dm-sans font-bold text-sm text-gray-900 dark:text-white"
                                 />
                               </div>
                             </div>
                           ) : (
                             <div className="space-y-2.5">
-                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                                <div className="sm:col-span-6">
+                              <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+                                <div className="col-span-2 sm:col-span-6">
                                   <label className="block font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-1">
                                     Nuevo Producto *
                                   </label>
@@ -1087,7 +1208,7 @@ Reglas:
                                   />
                                 </div>
 
-                                <div className="sm:col-span-3">
+                                <div className="col-span-1 sm:col-span-3">
                                   <label className="block font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-1">
                                     Cantidad
                                   </label>
@@ -1095,12 +1216,12 @@ Reglas:
                                     type="text"
                                     value={row.quantity}
                                     onChange={(e) => updateDraft(row.uid, { quantity: e.target.value })}
-                                    placeholder="Ej. 2 pzas"
-                                    className="w-full px-3.5 min-h-[48px] py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-sky-500 font-inter text-sm text-gray-900 dark:text-white"
+                                    placeholder="1 kg, 2 pzas..."
+                                    className="w-full px-3 min-h-[48px] py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-sky-500 font-inter text-sm text-gray-900 dark:text-white"
                                   />
                                 </div>
 
-                                <div className="sm:col-span-3">
+                                <div className="col-span-1 sm:col-span-3">
                                   <label className="block font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-1">
                                     Precio ($)
                                   </label>
@@ -1110,17 +1231,18 @@ Reglas:
                                     value={row.price}
                                     onChange={(e) => updateDraft(row.uid, { price: e.target.value })}
                                     placeholder="0.00"
-                                    className="w-full px-3.5 min-h-[48px] py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-sky-500 font-dm-sans font-bold text-sm text-gray-900 dark:text-white"
+                                    className="w-full px-3 min-h-[48px] py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:border-sky-500 font-dm-sans font-bold text-sm text-gray-900 dark:text-white"
                                   />
                                 </div>
                               </div>
 
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                                 <div>
                                   <label className="block font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-1">
                                     Categoría
                                   </label>
                                   <CustomSelect
+                                    searchable={false}
                                     value={row.category}
                                     onChange={(val) => updateDraft(row.uid, { category: val as 'comida' | 'insumos' })}
                                     options={[
@@ -1135,6 +1257,7 @@ Reglas:
                                     Frecuencia
                                   </label>
                                   <CustomSelect
+                                    searchable={false}
                                     value={row.frequency}
                                     onChange={(val) => updateDraft(row.uid, { frequency: val as 'semanal' | 'ocasional' })}
                                     options={[
@@ -1144,16 +1267,17 @@ Reglas:
                                   />
                                 </div>
 
-                                <div>
+                                <div className="col-span-2 sm:col-span-1">
                                   <label className="block font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-1">
                                     Estado al Guardar
                                   </label>
                                   <CustomSelect
+                                    searchable={false}
                                     value={row.initialStatus}
                                     onChange={(val) => updateDraft(row.uid, { initialStatus: val as 'pending' | 'bought' })}
                                     options={[
-                                      { value: 'pending', label: '⏳ Por comprar' },
                                       { value: 'bought', label: '✓ Ya comprado' },
+                                      { value: 'pending', label: '⏳ Por comprar' },
                                     ]}
                                   />
                                 </div>
@@ -1163,40 +1287,31 @@ Reglas:
                         </div>
                       ))}
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={addManualDraft}
-                      className="w-full min-h-[44px] py-2.5 px-4 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 hover:border-sky-500 text-gray-600 dark:text-gray-300 font-syne text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <HiOutlinePlus className="text-base" />
-                      <span>Agregar otra fila manual</span>
-                    </button>
                   </div>
                 )}
               </div>
 
-              {/* 3. Sticky Footer */}
-              <div className="flex items-center justify-between gap-3 p-4 sm:p-6 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900/50 shrink-0">
+              {/* 3. Pie Fijo */}
+              <div className="flex items-center justify-between gap-3 p-3.5 sm:p-6 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900/50 shrink-0">
                 <button
                   type="button"
                   disabled={applying}
                   onClick={resetAndClose}
-                  className="px-5 min-h-[44px] py-2.5 font-syne text-xs font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                  className="px-4 sm:px-5 min-h-[44px] py-2.5 font-syne text-xs font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all cursor-pointer disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 {draftItems.length > 0 && (
                   <button
                     type="submit"
-                    disabled={applying || summaryCounts.total === 0}
-                    className="px-6 min-h-[44px] py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-xl hover:scale-[1.02] active:scale-95 transition-all shadow-md disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+                    disabled={applying || summaryStats.total === 0}
+                    className="px-5 sm:px-6 min-h-[44px] py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-xl hover:scale-[1.02] active:scale-95 transition-all shadow-md disabled:opacity-50 flex items-center gap-2 cursor-pointer"
                   >
-                    <HiOutlineCheckCircle className="text-base" />
+                    <HiOutlineCheckCircle className="text-base shrink-0" />
                     <span>
                       {applying
                         ? 'Aplicando...'
-                        : `Aplicar ${summaryCounts.total} cambio${summaryCounts.total !== 1 ? 's' : ''}`}
+                        : `Aplicar ${summaryStats.total} cambio${summaryStats.total !== 1 ? 's' : ''}`}
                     </span>
                   </button>
                 )}

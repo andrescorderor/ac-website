@@ -1,7 +1,7 @@
 {
   "name": "ac-website",
   "private": true,
-  "version": "10.5.1",
+  "version": "10.6.0",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"

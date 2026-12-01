@@ -1,12 +1,33 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
+import { invalidateCache } from '@/lib/cache';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HiOutlinePlus, HiOutlineCheckCircle, HiOutlineTrash, HiOutlineRefresh, HiOutlineLocationMarker, HiOutlineSearch, HiOutlinePencil, HiOutlineClock, HiOutlineCamera, HiX } from 'react-icons/hi';
+import {
+  HiOutlinePlus,
+  HiOutlineCheckCircle,
+  HiOutlineTrash,
+  HiOutlineRefresh,
+  HiOutlineLocationMarker,
+  HiOutlineSearch,
+  HiOutlinePencil,
+  HiOutlineClock,
+  HiOutlineCamera,
+  HiOutlineExclamation,
+  HiX,
+} from 'react-icons/hi';
 import { MdOutlineCircle } from 'react-icons/md';
 import { useToast } from '@/components/common/ToastContext';
 import CustomSelect from '@/components/common/CustomSelect';
 import MandadoScannerModal from '@/components/admin/MandadoScannerModal';
+import { useAccessibleModal } from '@/components/common/modals/Modal';
+import {
+  isExhaustedStockQuantity,
+  matchesMultiTokenSearch,
+  normalizeMandadoText,
+  sanitizePurchaseQuantity,
+  scoreMandadoMatch,
+} from '@/lib/mandadoSearch';
 
 type ShoppingItem = {
   id: string;
@@ -17,6 +38,7 @@ type ShoppingItem = {
   type?: 'semanal' | 'quincenal' | 'ocasional';
   category?: string | null;
   bought: boolean;
+  quantity?: string | null;
   purchase_history?: string[] | null;
   updated_at?: string | null;
   created_at?: string | null;
@@ -27,8 +49,16 @@ type MandadoModalProps = {
   onClose: () => void;
 };
 
+function invalidateMandadoCaches() {
+  invalidateCache('dashboard');
+  invalidateCache('search_global');
+  invalidateCache('ai_db_snapshot');
+}
+
 export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
   const { toast } = useToast();
+  const mainPanelRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -39,6 +69,8 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
   const [inputPrice, setInputPrice] = useState('');
   const [inputType, setInputType] = useState<'semanal' | 'ocasional'>('semanal');
   const [inputCategory, setInputCategory] = useState<'comida' | 'insumos'>('comida');
+  const [savingForm, setSavingForm] = useState(false);
+
   const [historyModalItem, setHistoryModalItem] = useState<ShoppingItem | null>(null);
   const [buyingItem, setBuyingItem] = useState<ShoppingItem | null>(null);
   const [spentAmount, setSpentAmount] = useState<string>('');
@@ -49,10 +81,17 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
   const [showScannerModal, setShowScannerModal] = useState(false);
   const [wakeLock, setWakeLock] = useState<any>(null);
 
-  // Request screen wake lock when entering Focus Mode (prevent screen from turning off in supermarket)
+  const [searchTerm, setSearchTerm] = useState('');
+  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'comida' | 'insumos'>('all');
+
+  const hasNestedOverlayOpen = Boolean(showAddForm || historyModalItem || buyingItem || stockItem || showScannerModal);
+  useAccessibleModal(isOpen && !hasNestedOverlayOpen, onClose, mainPanelRef);
+
+  // Solicitar bloqueo de pantalla al entrar a Modo Súper para evitar que se apague en el supermercado
   useEffect(() => {
     if (isFocusMode && 'wakeLock' in navigator) {
-      (navigator as any).wakeLock?.request('screen')
+      (navigator as any).wakeLock
+        ?.request('screen')
         .then((lock: any) => {
           setWakeLock(lock);
         })
@@ -69,47 +108,17 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
     };
   }, [isFocusMode]);
 
-  const handleOpenEdit = (item: ShoppingItem) => {
-    setEditingId(item.id);
-    setInputName(item.name);
-    setInputQuantity(getItemQuantity(item) || '');
-    setInputLocation(getCleanStoreLocation(item.location) || '');
-    setInputPrice(item.price !== null ? String(item.price) : '');
-    setInputType(getItemType(item));
-    setInputCategory(getItemCategory(item));
-    setShowAddForm(true);
-  };
-
-  useEffect(() => {
-    if (isOpen) {
-      fetchItemsAndAutoSeed();
-    }
-  }, [isOpen]);
-
-  const fetchItemsAndAutoSeed = async () => {
-    const { data } = await supabase
-      .from('shopping_list')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (data) {
-      setItems(data);
-
-      // Check if mandado items already exist
-      const existingMandado = data.filter(isMandadoItem);
-      if (existingMandado.length === 0) {
-        // Automatically insert the 63 base items into the database
-        await handleImportInitialList();
-      }
-    }
-  };
-
-  const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'comida' | 'insumos'>('all');
-
   const isMandadoItem = (item: ShoppingItem): boolean => {
     if (item.type === 'semanal' || item.type === 'quincenal' || item.type === 'ocasional') return true;
-    if (item.category === 'semanal' || item.category === 'quincenal' || item.category === 'ocasional' || item.category === 'comida' || item.category === 'insumos') return true;
+    if (
+      item.category === 'semanal' ||
+      item.category === 'quincenal' ||
+      item.category === 'ocasional' ||
+      item.category === 'comida' ||
+      item.category === 'insumos'
+    ) {
+      return true;
+    }
     if (
       item.location?.includes('Semanal') ||
       item.location?.includes('Quincenal') ||
@@ -122,7 +131,9 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       item.location?.includes('🛒') ||
       item.location?.includes('🥗') ||
       item.location?.includes('📦')
-    ) return true;
+    ) {
+      return true;
+    }
     return false;
   };
 
@@ -131,20 +142,35 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
     if (item.type === 'ocasional') return 'ocasional';
     if (item.category === 'semanal' || item.category === 'quincenal') return 'semanal';
     if (item.category === 'ocasional') return 'ocasional';
-    if (item.location?.includes('Semanal') || item.location?.includes('Quincenal') || item.name.includes('[Semanal]') || item.name.includes('[Quincenal]')) return 'semanal';
-    if (item.location?.includes('Ocasional') || item.location?.includes('Agotar') || item.location?.includes('Agotamiento')) return 'ocasional';
+    if (
+      item.location?.includes('Semanal') ||
+      item.location?.includes('Quincenal') ||
+      item.name.includes('[Semanal]') ||
+      item.name.includes('[Quincenal]')
+    ) {
+      return 'semanal';
+    }
+    if (
+      item.location?.includes('Ocasional') ||
+      item.location?.includes('Agotar') ||
+      item.location?.includes('Agotamiento')
+    ) {
+      return 'ocasional';
+    }
     return 'ocasional';
   };
 
   const getItemCategory = (item: ShoppingItem): 'comida' | 'insumos' => {
     if (item.category === 'comida' || item.category === 'insumos') return item.category as 'comida' | 'insumos';
-    if (item.location?.includes('Insumos') || item.location?.includes('Casa') || item.location?.includes('🛒')) return 'insumos';
+    if (item.location?.includes('Insumos') || item.location?.includes('Casa') || item.location?.includes('🛒')) {
+      return 'insumos';
+    }
     return 'comida';
   };
 
   const getItemQuantity = (item: ShoppingItem): string | null => {
-    if ((item as any).quantity !== undefined && (item as any).quantity !== null && String((item as any).quantity).trim() !== '') {
-      return String((item as any).quantity);
+    if (item.quantity !== undefined && item.quantity !== null && String(item.quantity).trim() !== '') {
+      return String(item.quantity).trim();
     }
     if (item.location) {
       const match = item.location.match(/Cant:\s*([^—|]+)/i);
@@ -173,35 +199,134 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
     return location.trim();
   };
 
+  const handleOpenCreate = (prefillName = '') => {
+    setEditingId(null);
+    setInputName(prefillName);
+    setInputQuantity('');
+    setInputLocation('');
+    setInputPrice('');
+    setInputType('semanal');
+    setInputCategory('comida');
+    setShowAddForm(true);
+  };
+
+  const handleOpenEdit = (item: ShoppingItem) => {
+    setEditingId(item.id);
+    setInputName(item.name);
+    setInputQuantity(getItemQuantity(item) || '');
+    setInputLocation(getCleanStoreLocation(item.location) || '');
+    setInputPrice(item.price !== null ? String(item.price) : '');
+    setInputType(getItemType(item));
+    setInputCategory(getItemCategory(item));
+    setShowAddForm(true);
+  };
+
+  const closeAddModal = () => {
+    if (savingForm) return;
+    setShowAddForm(false);
+    setEditingId(null);
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchItemsAndAutoSeed();
+    }
+  }, [isOpen]);
+
+  const fetchItemsAndAutoSeed = async () => {
+    const { data } = await supabase
+      .from('shopping_list')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (data) {
+      setItems(data);
+
+      const existingMandado = data.filter(isMandadoItem);
+      if (existingMandado.length === 0) {
+        await handleImportInitialList();
+      }
+    }
+  };
+
+  const handleScannerApplied = async () => {
+    setSearchTerm('');
+    setActiveTab('all');
+    await fetchItemsAndAutoSeed();
+  };
+
   const allMandado = items.filter(isMandadoItem);
 
-  // Normalize diacritics / accents for seamless searching (eg. platano matches Plátanos, limon matches Limón)
-  const normalize = (s: string | null | undefined) =>
-    (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const rawQuincenalList = useMemo(() => {
+    return allMandado.filter(
+      (item, index, self) =>
+        index === self.findIndex((t) => normalizeMandadoText(t.name) === normalizeMandadoText(item.name))
+    );
+  }, [allMandado]);
 
-  // Filter out any duplicates with identical product names
-  const rawQuincenalList = allMandado.filter((item, index, self) =>
-    index === self.findIndex((t) => t.name.trim().toLowerCase() === item.name.trim().toLowerCase())
-  );
+  const frequentStores = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of rawQuincenalList) {
+      const store = getCleanStoreLocation(item.location);
+      if (store) {
+        counts.set(store, (counts.get(store) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([name]) => name);
+  }, [rawQuincenalList]);
 
-  const normSearch = normalize(searchTerm.trim());
+  const buildSearchableIndex = (item: ShoppingItem): string => {
+    const store = getCleanStoreLocation(item.location) || '';
+    const cat = getItemCategory(item) === 'comida' ? 'comida despensa' : 'insumos limpieza hogar';
+    const freq = getItemType(item) === 'semanal' ? 'semanal recurrente' : 'ocasional hasta agotar';
+    const qty = getItemQuantity(item) || '';
+    const status = `${item.bought ? 'comprado' : 'pendiente faltan por comprar'} ${
+      isExhaustedStockQuantity(qty) ? 'agotado sin stock' : ''
+    }`;
+    return `${item.name} ${store} ${cat} ${freq} ${qty} ${status}`;
+  };
 
-  const quincenalList = rawQuincenalList
-    .filter((item) => {
-      const matchesSearch =
-        !normSearch ||
-        normalize(item.name).includes(normSearch) ||
-        (item.location && normalize(item.location).includes(normSearch));
-      if (!matchesSearch) return false;
+  const trimmedSearch = searchTerm.trim();
+
+  const allTabsSearchMatches = useMemo(() => {
+    if (!trimmedSearch) return rawQuincenalList;
+    return rawQuincenalList.filter((item) => matchesMultiTokenSearch(buildSearchableIndex(item), trimmedSearch));
+  }, [rawQuincenalList, trimmedSearch]);
+
+  const quincenalList = useMemo(() => {
+    const filtered = allTabsSearchMatches.filter((item) => {
       if (activeTab === 'pending') return !item.bought;
       if (activeTab === 'comida') return getItemCategory(item) === 'comida';
       if (activeTab === 'insumos') return getItemCategory(item) === 'insumos';
       return true;
-    })
-    .sort((a, b) => {
-      if (a.bought !== b.bought) return a.bought ? 1 : -1; // Pending first!
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (trimmedSearch) {
+        const scoreA = scoreMandadoMatch(trimmedSearch, a.name);
+        const scoreB = scoreMandadoMatch(trimmedSearch, b.name);
+        if (Math.abs(scoreB - scoreA) >= 8) {
+          return scoreB - scoreA;
+        }
+        if (a.bought !== b.bought) return a.bought ? 1 : -1;
+        return scoreB - scoreA;
+      }
+      if (a.bought !== b.bought) return a.bought ? 1 : -1;
       return 0;
     });
+  }, [allTabsSearchMatches, activeTab, trimmedSearch]);
+
+  // Detector en vivo de duplicados al crear un nuevo producto
+  const liveDuplicateMatches = useMemo(() => {
+    if (editingId || normalizeMandadoText(inputName).length < 2) return [];
+    return rawQuincenalList
+      .filter((item) => matchesMultiTokenSearch(`${item.name} ${getCleanStoreLocation(item.location) || ''}`, inputName))
+      .sort((a, b) => scoreMandadoMatch(inputName, b.name) - scoreMandadoMatch(inputName, a.name))
+      .slice(0, 3);
+  }, [editingId, inputName, rawQuincenalList]);
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -210,11 +335,15 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       return;
     }
 
-    const { data: { user } } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
     if (!user) return;
 
+    setSavingForm(true);
     try {
-      const cantText = inputQuantity.trim() ? ` | Cant: ${inputQuantity.trim()}` : '';
+      const cleanQty = inputQuantity.trim();
+      const cantText = cleanQty ? ` | Cant: ${cleanQty}` : '';
       const storeText = inputLocation.trim();
       const catText = inputCategory === 'comida' ? '🍔 Comida' : '🛒 Insumos';
       const freqText = inputType === 'semanal' ? '🥗 Semanal' : '📦 Hasta Agotar';
@@ -231,7 +360,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
         name: inputName.trim(),
         location: locText,
         price: itemPrice,
-        quantity: inputQuantity.trim() || null,
+        quantity: cleanQty || null,
         priority: 'Media',
         type: inputType,
         category: inputCategory,
@@ -240,12 +369,15 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       };
 
       if (editingId) {
-        let { error } = await supabase
-          .from('shopping_list')
-          .update(payload)
-          .eq('id', editingId);
+        let { error } = await supabase.from('shopping_list').update(payload).eq('id', editingId);
 
-        if (error && (error.message?.includes('quantity') || error.message?.includes('type') || error.message?.includes('category') || error.message?.includes('updated_at'))) {
+        if (
+          error &&
+          (error.message?.includes('quantity') ||
+            error.message?.includes('type') ||
+            error.message?.includes('category') ||
+            error.message?.includes('updated_at'))
+        ) {
           delete payload.quantity;
           delete payload.type;
           delete payload.category;
@@ -256,7 +388,6 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
 
         if (error) throw error;
 
-        // Si se cambió de categoría, sincronizar automáticamente los gastos históricos en finance_expenses
         if (existingItem && getItemCategory(existingItem) !== inputCategory) {
           try {
             await supabase
@@ -269,7 +400,21 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
           }
         }
 
-        setItems(items.map((i) => (i.id === editingId ? { ...i, ...payload, type: inputType, category: inputCategory, quantity: inputQuantity.trim() || null, bought: existingItem ? existingItem.bought : i.bought } : i)));
+        setItems(
+          items.map((i) =>
+            i.id === editingId
+              ? {
+                  ...i,
+                  ...payload,
+                  type: inputType,
+                  category: inputCategory,
+                  quantity: cleanQty || null,
+                  bought: existingItem ? existingItem.bought : i.bought,
+                }
+              : i
+          )
+        );
+        invalidateMandadoCaches();
         setInputName('');
         setInputQuantity('');
         setInputLocation('');
@@ -282,7 +427,13 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
 
       let { data, error } = await supabase.from('shopping_list').insert([payload]).select();
 
-      if (error && (error.message?.includes('quantity') || error.message?.includes('type') || error.message?.includes('category') || error.message?.includes('updated_at'))) {
+      if (
+        error &&
+        (error.message?.includes('quantity') ||
+          error.message?.includes('type') ||
+          error.message?.includes('category') ||
+          error.message?.includes('updated_at'))
+      ) {
         delete payload.quantity;
         delete payload.type;
         delete payload.category;
@@ -295,7 +446,11 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       if (error) throw error;
 
       if (data) {
-        setItems([{ ...data[0], type: inputType, category: inputCategory, quantity: inputQuantity.trim() || null, updated_at: nowIso }, ...items]);
+        setItems([
+          { ...data[0], type: inputType, category: inputCategory, quantity: cleanQty || null, updated_at: nowIso },
+          ...items,
+        ]);
+        invalidateMandadoCaches();
         setInputName('');
         setInputQuantity('');
         setInputLocation('');
@@ -305,26 +460,27 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       }
     } catch (err: any) {
       toast.error('Error al guardar: ' + err.message);
+    } finally {
+      setSavingForm(false);
     }
   };
 
   const handleInitiateBuy = (item: ShoppingItem) => {
     setBuyingItem(item);
     setSpentAmount(item.price !== null && item.price !== undefined ? String(item.price) : '');
-    setSpentQuantity(getItemQuantity(item) || '');
+    setSpentQuantity(sanitizePurchaseQuantity(getItemQuantity(item)));
   };
 
   const handleConfirmPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!buyingItem) return;
 
-    const parsedPrice = spentAmount ? parseFloat(spentAmount) : (buyingItem.price || 0);
+    const parsedPrice = spentAmount ? parseFloat(spentAmount) : buyingItem.price || 0;
     const nowIso = new Date().toISOString();
     const todayDate = nowIso.split('T')[0];
 
-    const boughtQty = spentQuantity.trim();
-    const prevStock = (getItemQuantity(buyingItem) || '').trim();
-    // Guardar la última unidad/cantidad ingresada (o conservar la previa si no se especificó nueva)
+    const boughtQty = sanitizePurchaseQuantity(spentQuantity);
+    const prevStock = sanitizePurchaseQuantity(getItemQuantity(buyingItem));
     const newStock = boughtQty || prevStock || '';
     const cantText = newStock ? ` | Cant: ${newStock}` : '';
     const cleanStore = getCleanStoreLocation(buyingItem.location);
@@ -334,9 +490,8 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       ? `${catText} | ${freqText}${cantText} — ${cleanStore}`
       : `${catText} | ${freqText}${cantText}`;
 
-    // Update purchase_history
     let updatedHistory = Array.isArray(buyingItem.purchase_history) ? [...buyingItem.purchase_history] : [];
-    updatedHistory = [nowIso, ...updatedHistory.filter(ts => ts !== nowIso)];
+    updatedHistory = [nowIso, ...updatedHistory.filter((ts) => ts !== nowIso)];
 
     try {
       const payload: any = {
@@ -348,12 +503,14 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
         purchase_history: updatedHistory,
       };
 
-      let { error } = await supabase
-        .from('shopping_list')
-        .update(payload)
-        .eq('id', buyingItem.id);
+      let { error } = await supabase.from('shopping_list').update(payload).eq('id', buyingItem.id);
 
-      if (error && (error.message?.includes('quantity') || error.message?.includes('purchase_history') || error.message?.includes('updated_at'))) {
+      if (
+        error &&
+        (error.message?.includes('quantity') ||
+          error.message?.includes('purchase_history') ||
+          error.message?.includes('updated_at'))
+      ) {
         delete payload.quantity;
         delete payload.purchase_history;
         delete payload.updated_at;
@@ -363,22 +520,28 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
 
       if (error) throw error;
 
-      // Update state
-      setItems(items.map(i => i.id === buyingItem.id ? {
-        ...i,
-        bought: true,
-        price: parsedPrice,
-        quantity: newStock || null,
-        location: updatedLocation,
-        updated_at: nowIso,
-        purchase_history: updatedHistory,
-      } : i));
+      setItems(
+        items.map((i) =>
+          i.id === buyingItem.id
+            ? {
+                ...i,
+                bought: true,
+                price: parsedPrice,
+                quantity: newStock || null,
+                location: updatedLocation,
+                updated_at: nowIso,
+                purchase_history: updatedHistory,
+              }
+            : i
+        )
+      );
 
-      // Register real purchase expense in finance_expenses
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       if (user) {
         const cat = getItemCategory(buyingItem);
-        const qtySuffix = spentQuantity.trim() ? ` (${spentQuantity.trim()})` : '';
+        const qtySuffix = boughtQty ? ` (${boughtQty})` : '';
         const concept = `Mandado — ${buyingItem.name}${qtySuffix}`;
 
         const expensePayload: any = {
@@ -389,20 +552,21 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
           created_at: new Date(todayDate + 'T12:00:00Z').toISOString(),
         };
 
-        // Try inserting with date column, fallback without date if column does not exist in Supabase
-        const { error: insErr } = await supabase.from('finance_expenses').insert([{
-          ...expensePayload,
-          date: todayDate,
-        }]);
+        const { error: insErr } = await supabase.from('finance_expenses').insert([
+          {
+            ...expensePayload,
+            date: todayDate,
+          },
+        ]);
 
         if (insErr) {
-          // Fallback without date column
           await supabase.from('finance_expenses').insert([expensePayload]);
         }
 
         window.dispatchEvent(new Event('ac_finance_changed'));
       }
 
+      invalidateMandadoCaches();
       toast.success(`🛒 Comprado: $${parsedPrice.toLocaleString()} registrado en Finanzas`);
       setBuyingItem(null);
     } catch (err: any) {
@@ -414,15 +578,13 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
     const item = items.find((i) => i.id === id);
     if (!item) return;
 
-    // If currently pending, opening checkoff dialog to ask for amount & quantity
     if (!currentStatus) {
       handleInitiateBuy(item);
       return;
     }
 
-    // Unmarking (returning to pending): ask how much is left at home
     setStockItem(item);
-    setStockValue(getItemQuantity(item) || '');
+    setStockValue(sanitizePurchaseQuantity(getItemQuantity(item)));
   };
 
   const handleConfirmStock = async (e: React.FormEvent) => {
@@ -448,7 +610,12 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
         error = res.error;
       }
       if (error) throw error;
-      setItems(items.map((i) => (i.id === id ? { ...i, bought: false, quantity: stock || null, location: newLocation, updated_at: nowIso } as any : i)));
+      setItems(
+        items.map((i) =>
+          i.id === id ? ({ ...i, bought: false, quantity: stock || null, location: newLocation, updated_at: nowIso } as any) : i
+        )
+      );
+      invalidateMandadoCaches();
       toast.info(stock ? `Pendiente · te quedan ${stock} ⏳` : 'Producto devuelto a pendientes ⏳');
       setStockItem(null);
     } catch (err: any) {
@@ -480,37 +647,44 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       }
       if (error) throw error;
 
-      setItems(items.map((i) => (i.id === id ? { ...i, bought: false, quantity: '0 (Agotado)', location: newLocation, updated_at: nowIso } as any : i)));
-      toast.info('⚠️ Producto marcado como Agotado (Cant: 0). Listo para comprar en el mandado.');
+      setItems(
+        items.map((i) =>
+          i.id === id
+            ? ({ ...i, bought: false, quantity: '0 (Agotado)', location: newLocation, updated_at: nowIso } as any)
+            : i
+        )
+      );
+      invalidateMandadoCaches();
+      toast.info('⚠️ Producto marcado como Agotado. Listo para comprar en el mandado.');
     } catch (err: any) {
       toast.error('Error al marcar como agotado: ' + err.message);
     }
   };
 
   const handleRenewWeekly = async () => {
-    if (quincenalList.length === 0) {
+    if (rawQuincenalList.length === 0) {
       toast.info('No tienes artículos en tu Mandado 🥗');
       return;
     }
 
     try {
-      const weeklyIds = quincenalList.map((i) => i.id);
-      const { error } = await supabase
-        .from('shopping_list')
-        .update({ bought: false })
-        .in('id', weeklyIds);
+      const weeklyIds = rawQuincenalList.map((i) => i.id);
+      const { error } = await supabase.from('shopping_list').update({ bought: false }).in('id', weeklyIds);
 
       if (error) throw error;
 
       setItems(items.map((i) => (isMandadoItem(i) ? { ...i, bought: false } : i)));
-      toast.success(`🥗 ¡Mandado desmarcado! Todos los productos están listos para la nueva semana.`);
+      invalidateMandadoCaches();
+      toast.success('🥗 ¡Mandado desmarcado! Todos los productos están listos para la nueva semana.');
     } catch (err: any) {
       toast.error('Error al renovar mandado: ' + err.message);
     }
   };
 
   const handleImportInitialList = async () => {
-    const { data: { user } } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
     if (!user) {
       toast.error('Usuario no autenticado');
       return;
@@ -586,7 +760,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
     ];
 
     const records = [
-      ...comidaItems.map(item => ({
+      ...comidaItems.map((item) => ({
         user_id: user.id,
         name: item.name,
         price: item.price,
@@ -594,7 +768,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
         priority: 'Media',
         location: '🍔 Comida | 🥗 Quincenal',
       })),
-      ...insumosItems.map(item => ({
+      ...insumosItems.map((item) => ({
         user_id: user.id,
         name: item.name,
         price: item.price,
@@ -610,6 +784,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
 
       if (data) {
         setItems([...data, ...items]);
+        invalidateMandadoCaches();
         toast.success(`📥 ¡Lista registrada! ${data.length} productos agregados al Mandado`);
       }
     } catch (err: any) {
@@ -626,10 +801,13 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       if (error) throw error;
 
       setItems(items.filter((i) => i.id !== id));
-      
+      invalidateMandadoCaches();
+
       toast.undoable('Producto eliminado del mandado', async () => {
         try {
-          const { data: { user } } = await supabase.auth.getUser();
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
           if (!user) return;
           const { id: _, created_at: __, ...rest } = itemToDelete as any;
           const payload: any = {
@@ -638,7 +816,13 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
             ...rest,
           };
           let { error: restoreErr } = await supabase.from('shopping_list').insert([payload]);
-          if (restoreErr && (restoreErr.message?.includes('quantity') || restoreErr.message?.includes('type') || restoreErr.message?.includes('category') || restoreErr.message?.includes('updated_at'))) {
+          if (
+            restoreErr &&
+            (restoreErr.message?.includes('quantity') ||
+              restoreErr.message?.includes('type') ||
+              restoreErr.message?.includes('category') ||
+              restoreErr.message?.includes('updated_at'))
+          ) {
             delete payload.quantity;
             delete payload.type;
             delete payload.category;
@@ -648,6 +832,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
           }
           if (restoreErr) throw restoreErr;
           setItems((prev) => [itemToDelete, ...prev]);
+          invalidateMandadoCaches();
           toast.success('Producto del mandado restaurado ↩️');
         } catch (err: any) {
           toast.error('Error al restaurar producto: ' + err.message);
@@ -662,576 +847,806 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
 
   return createPortal(
     <>
-    <AnimatePresence>
-      <div 
-        className={`fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-md cursor-pointer transition-all ${
-          isFocusMode ? 'p-0 sm:p-0' : 'p-2 sm:p-6 overflow-y-auto'
-        }`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) onClose();
-        }}
-      >
-        <motion.div
-          onClick={(e) => e.stopPropagation()}
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className={`bg-white dark:bg-gray-900 border-none shadow-2xl flex flex-col overflow-hidden cursor-default transition-all duration-300 ${
-            isFocusMode
-              ? 'fixed inset-0 h-screen w-screen max-w-none max-h-none rounded-none p-4 sm:p-6 z-[9999]'
-              : 'rounded-[1.5rem] sm:rounded-[2.5rem] p-4 sm:p-7 h-[92vh] max-h-[850px] max-w-3xl w-full my-auto'
+      <AnimatePresence>
+        <div
+          className={`fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-md cursor-pointer transition-all ${
+            isFocusMode ? 'p-0 sm:p-0' : 'p-2 sm:p-6 overflow-y-auto'
           }`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
         >
-          {/* ═══ FIXED HEADER SECTION ═══ */}
-          <div className="shrink-0 space-y-2.5 sm:space-y-3.5 pb-3 border-b border-gray-200/80 dark:border-white/[0.08]">
-            {/* Title & Close button */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-xl sm:text-2xl shrink-0">🥗</span>
-                  <h2 className="font-dm-sans text-lg sm:text-2xl font-bold text-gray-900 dark:text-white truncate">
-                    Mandado Semanal & Insumos
-                  </h2>
+          <motion.div
+            ref={mainPanelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mandado Semanal e Insumos"
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 20 }}
+            className={`bg-white dark:bg-gray-900 border-none shadow-2xl flex flex-col overflow-hidden cursor-default transition-all duration-300 outline-none ${
+              isFocusMode
+                ? 'fixed inset-0 h-screen w-screen max-w-none max-h-none rounded-none p-4 sm:p-6 z-[9999]'
+                : 'rounded-[1.5rem] sm:rounded-[2.5rem] p-4 sm:p-7 h-[92vh] max-h-[850px] max-w-3xl w-full my-auto'
+            }`}
+          >
+            {/* ═══ CABECERA FIJA ═══ */}
+            <div className="shrink-0 space-y-2.5 sm:space-y-3.5 pb-3 border-b border-gray-200/80 dark:border-white/[0.08]">
+              {/* Título & Cerrar */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xl sm:text-2xl shrink-0">🥗</span>
+                    <h2 className="font-dm-sans text-lg sm:text-2xl font-bold text-gray-900 dark:text-white truncate">
+                      Mandado Semanal & Insumos
+                    </h2>
+                  </div>
+                  <p className="hidden sm:block font-inter text-xs text-gray-400 mt-0.5 truncate">
+                    Listado de compras recurrente para tu alimentación semanal e insumos de casa.
+                  </p>
                 </div>
-                <p className="hidden sm:block font-inter text-xs text-gray-400 mt-0.5 truncate">
-                  Listado de compras recurrente para tu alimentación semanal e insumos de casa.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-w-[40px] min-h-[40px] p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all shrink-0 flex items-center justify-center cursor-pointer"
-                aria-label="Cerrar mandado"
-              >
-                <HiX className="text-xl" />
-              </button>
-            </div>
-
-            {/* Progress & Control Buttons Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-emerald-50/70 dark:bg-emerald-950/30 p-2.5 sm:p-3.5 rounded-2xl border border-emerald-200/70 dark:border-emerald-800/40 w-full">
-              <div className="space-y-1 min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-syne text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                    {rawQuincenalList.filter(i => i.bought).length} de {rawQuincenalList.length} comprados
-                  </span>
-                  {rawQuincenalList.length > 0 && (
-                    <span className="text-xs font-dm-sans font-bold text-emerald-600 dark:text-emerald-400">
-                      ({Math.round((rawQuincenalList.filter(i => i.bought).length / rawQuincenalList.length) * 100)}%)
-                    </span>
-                  )}
-                </div>
-                <div className="w-full max-w-xs bg-emerald-200/60 dark:bg-emerald-900/60 h-2 rounded-full overflow-hidden">
-                  <div 
-                    className="bg-emerald-500 h-full transition-all duration-500 rounded-full" 
-                    style={{ width: `${rawQuincenalList.length > 0 ? (rawQuincenalList.filter(i => i.bought).length / rawQuincenalList.length) * 100 : 0}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                 <button
                   type="button"
-                  onClick={() => setIsFocusMode(!isFocusMode)}
-                  className={`px-3 min-h-[40px] py-1.5 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer ${
-                    isFocusMode
-                      ? 'bg-amber-500 text-white animate-pulse shadow-amber-500/20'
-                      : 'bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-300/50 dark:border-amber-700/40'
-                  }`}
-                  title={isFocusMode ? 'Desactivar Modo Supermercado' : 'Activar Modo Supermercado (Diseñado para comprar en el súper)'}
+                  onClick={onClose}
+                  className="min-w-[44px] min-h-[44px] p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all shrink-0 flex items-center justify-center cursor-pointer"
+                  aria-label="Cerrar mandado"
                 >
-                  <span>{isFocusMode ? '🛒 Normal' : '⚡ Súper'}</span>
+                  <HiX className="text-xl" />
                 </button>
-
-                {!isFocusMode && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setShowScannerModal(true)}
-                      className="px-3 min-h-[40px] py-1.5 bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 border border-sky-500/30 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer"
-                      title="Analizar foto para completar o agregar a tu mandado"
-                    >
-                      <HiOutlineCamera className="text-sm" />
-                      <span>Escanear</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (showAddForm && editingId) {
-                          setEditingId(null);
-                          setInputName('');
-                          setInputQuantity('');
-                          setInputLocation('');
-                          setInputPrice('');
-                        }
-                        setShowAddForm(!showAddForm);
-                      }}
-                      className="px-3 min-h-[40px] py-1.5 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer"
-                    >
-                      {showAddForm ? <HiX className="text-sm" /> : <HiOutlinePlus className="text-sm" />}
-                      <span>{showAddForm ? (editingId ? 'Cancelar' : 'Cerrar') : 'Producto'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleRenewWeekly}
-                      className="px-3 min-h-[40px] py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer"
-                      title="Desmarca todos los artículos para iniciar una nueva semana"
-                    >
-                      <HiOutlineRefresh className="text-sm" />
-                      <span>Renovar</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Search & Filter Tabs Bar (4 columnas visibles sin corte en móvil) */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full">
-              <div className="grid grid-cols-4 sm:flex items-center gap-1 bg-gray-100 dark:bg-gray-800/80 p-1 rounded-xl shrink-0">
-                {[
-                  { key: 'all', short: `Todos`, label: `Todos (${rawQuincenalList.length})` },
-                  { key: 'pending', short: `Faltan`, label: `Pendientes (${rawQuincenalList.filter(i => !i.bought).length})` },
-                  { key: 'comida', short: `Comida`, label: `Comida 🍔` },
-                  { key: 'insumos', short: `Insumos`, label: `Insumos 🛒` },
-                ].map(tab => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setActiveTab(tab.key as any)}
-                    className={`px-2 sm:px-3 min-h-[36px] py-1 rounded-lg font-syne text-[10px] sm:text-[11px] font-bold uppercase tracking-wider transition-all text-center cursor-pointer ${
-                      activeTab === tab.key
-                        ? 'bg-white dark:bg-[#111827] text-gray-900 dark:text-white shadow-xs'
-                        : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <span className="sm:hidden">{tab.short}</span>
-                    <span className="hidden sm:inline">{tab.label}</span>
-                  </button>
-                ))}
               </div>
 
-              <div className="relative flex-1 min-w-0 sm:max-w-xs">
-                <input
-                  type="text"
-                  placeholder="Buscar en mandado..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-9 pr-3 min-h-[40px] py-1.5 bg-gray-50 dark:bg-gray-800/60 border border-gray-200/80 dark:border-white/10 rounded-xl outline-none text-xs font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
-                />
-                <HiOutlineSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400 pointer-events-none" />
-              </div>
-            </div>
-
-            {/* Collapsible Quick Add / Edit Form */}
-            <AnimatePresence>
-              {showAddForm && !isFocusMode && (
-                <motion.form
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  onSubmit={handleAddItem}
-                  className="overflow-hidden bg-gray-50/90 dark:bg-gray-800/90 p-3 sm:p-4 rounded-2xl border border-gray-200/80 dark:border-gray-700 space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-syne text-[11px] font-bold uppercase tracking-widest text-gray-700 dark:text-gray-300">
-                      {editingId ? '✏️ Editar Producto' : '✨ Nuevo Producto'}
+              {/* Progreso & Botones de Control */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-emerald-50/70 dark:bg-emerald-950/30 p-2.5 sm:p-3.5 rounded-2xl border border-emerald-200/70 dark:border-emerald-800/40 w-full">
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-syne text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                      {rawQuincenalList.filter((i) => i.bought).length} de {rawQuincenalList.length} comprados
                     </span>
-                    {editingId && (
-                      <span className="text-[10px] font-syne font-bold uppercase tracking-wider text-amber-500">
-                        Modo Edición
+                    {rawQuincenalList.length > 0 && (
+                      <span className="text-xs font-dm-sans font-bold text-emerald-600 dark:text-emerald-400">
+                        (
+                        {Math.round(
+                          (rawQuincenalList.filter((i) => i.bought).length / rawQuincenalList.length) * 100
+                        )}
+                        %)
                       </span>
                     )}
                   </div>
+                  <div className="w-full max-w-xs bg-emerald-200/60 dark:bg-emerald-900/60 h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-emerald-500 h-full transition-all duration-500 rounded-full"
+                      style={{
+                        width: `${
+                          rawQuincenalList.length > 0
+                            ? (rawQuincenalList.filter((i) => i.bought).length / rawQuincenalList.length) * 100
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
 
-                  <div className={`grid gap-2.5 ${editingId ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-4'}`}>
-                    <div className="sm:col-span-2 space-y-1">
-                      <label className="font-syne text-[9px] font-bold uppercase tracking-widest text-gray-400">
+                <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsFocusMode(!isFocusMode)}
+                    className={`px-3 min-h-[44px] py-1.5 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer ${
+                      isFocusMode
+                        ? 'bg-amber-500 text-white animate-pulse shadow-amber-500/20'
+                        : 'bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-300/50 dark:border-amber-700/40'
+                    }`}
+                    title={
+                      isFocusMode
+                        ? 'Desactivar Modo Supermercado'
+                        : 'Activar Modo Supermercado para ir tachando en tienda'
+                    }
+                  >
+                    <span>{isFocusMode ? '🛒 Normal' : '⚡ Súper'}</span>
+                  </button>
+
+                  {!isFocusMode && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setShowScannerModal(true)}
+                        className="px-3 min-h-[44px] py-1.5 bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 border border-sky-500/30 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+                        title="Analizar ticket o foto para completar o agregar a tu mandado"
+                      >
+                        <HiOutlineCamera className="text-sm" />
+                        <span>Escanear</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreate(trimmedSearch)}
+                        className="px-3 min-h-[44px] py-1.5 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <HiOutlinePlus className="text-sm" />
+                        <span>Producto</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleRenewWeekly}
+                        className="px-3 min-h-[44px] py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+                        title="Desmarca todos los artículos para iniciar una nueva semana"
+                      >
+                        <HiOutlineRefresh className="text-sm" />
+                        <span>Renovar</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Barra de Filtros y Buscador Inteligente */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full">
+                <div className="grid grid-cols-4 sm:flex items-center gap-1 bg-gray-100 dark:bg-gray-800/80 p-1 rounded-xl shrink-0">
+                  {[
+                    { key: 'all', short: `Todos`, label: `Todos (${rawQuincenalList.length})` },
+                    {
+                      key: 'pending',
+                      short: `Faltan`,
+                      label: `Pendientes (${rawQuincenalList.filter((i) => !i.bought).length})`,
+                    },
+                    { key: 'comida', short: `Comida`, label: `Comida 🍔` },
+                    { key: 'insumos', short: `Insumos`, label: `Insumos 🛒` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setActiveTab(tab.key as any)}
+                      className={`px-2 sm:px-3 min-h-[40px] py-1 rounded-lg font-syne text-[10px] sm:text-[11px] font-bold uppercase tracking-wider transition-all text-center cursor-pointer ${
+                        activeTab === tab.key
+                          ? 'bg-white dark:bg-[#111827] text-gray-900 dark:text-white shadow-xs'
+                          : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span className="sm:hidden">{tab.short}</span>
+                      <span className="hidden sm:inline">{tab.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative flex-1 min-w-0 sm:max-w-xs">
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    placeholder="Buscar producto, tienda o estado..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    aria-label="Buscar productos en tu mandado"
+                    className="w-full pl-10 pr-10 min-h-[44px] py-1.5 bg-gray-50 dark:bg-gray-800/60 border border-gray-200/80 dark:border-white/10 rounded-xl outline-none text-xs sm:text-sm font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500 transition-colors"
+                  />
+                  <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-base text-gray-400 pointer-events-none" />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchTerm('');
+                        searchInputRef.current?.focus();
+                      }}
+                      aria-label="Limpiar búsqueda"
+                      title="Limpiar búsqueda"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/70 dark:hover:bg-gray-700 transition-colors cursor-pointer"
+                    >
+                      <HiX className="text-sm" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Indicador reactivo de búsqueda activa */}
+              {trimmedSearch && (
+                <div className="flex items-center justify-between gap-2 px-1 text-[11px] font-inter text-gray-500 dark:text-gray-400">
+                  <span>
+                    Mostrando <strong className="text-gray-900 dark:text-white">{quincenalList.length}</strong>{' '}
+                    {quincenalList.length === 1 ? 'resultado' : 'resultados'} para &ldquo;{trimmedSearch}&rdquo;
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    className="font-syne text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    Limpiar filtro
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* ═══ CUERPO SCROLLABLE DE PRODUCTOS ═══ */}
+            <div className="flex-1 min-h-0 overflow-y-auto py-2.5 space-y-2 pr-1 w-full touch-pan-y overscroll-contain scrollbar-thin">
+              {quincenalList.length === 0 ? (
+                <div className="p-6 sm:p-8 text-center bg-gray-50 dark:bg-gray-800/50 rounded-2xl text-gray-400 space-y-3 my-auto">
+                  {trimmedSearch ? (
+                    <>
+                      <p className="font-dm-sans font-bold text-base text-gray-800 dark:text-gray-200">
+                        Sin coincidencias para &ldquo;{trimmedSearch}&rdquo;
+                      </p>
+                      <p className="font-inter text-xs text-gray-500 dark:text-gray-400">
+                        {activeTab !== 'all' && allTabsSearchMatches.length > 0
+                          ? `Hay ${allTabsSearchMatches.length} coincidencia(s) en otras pestañas del catálogo.`
+                          : 'Este producto aún no aparece en tu mandado.'}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        {activeTab !== 'all' && allTabsSearchMatches.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('all')}
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-gray-200/80 dark:bg-gray-700 text-gray-800 dark:text-white font-syne text-xs font-bold uppercase tracking-wider cursor-pointer transition-all"
+                          >
+                            Ver en Todos ({allTabsSearchMatches.length})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCreate(trimmedSearch)}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-sm"
+                        >
+                          <HiOutlinePlus className="text-base" />
+                          <span>Registrar &ldquo;{trimmedSearch}&rdquo;</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-dm-sans font-bold text-base text-gray-800 dark:text-gray-200">
+                        No hay productos en esta vista de tu mandado
+                      </p>
+                      <p className="font-inter text-xs">Presiona &ldquo;+ Producto&rdquo; para registrar artículos.</p>
+                    </>
+                  )}
+                </div>
+              ) : isFocusMode ? (
+                /* 🛒 MODO SÚPER: tarjetas amplias de toque rápido */
+                quincenalList.map((item) => {
+                  const qty = getItemQuantity(item);
+                  const exhausted = isExhaustedStockQuantity(qty);
+                  return (
+                    <motion.div
+                      key={item.id}
+                      layout
+                      onClick={() => toggleBought(item.id, item.bought)}
+                      className={`flex items-center justify-between p-4 sm:p-5 rounded-2xl border transition-all cursor-pointer select-none active:scale-[0.98] ${
+                        item.bought
+                          ? 'bg-gray-100/60 dark:bg-gray-800/40 border-gray-200/50 dark:border-gray-800 opacity-40 line-through'
+                          : 'bg-white dark:bg-gray-800 border-emerald-300 dark:border-emerald-800 shadow-md hover:border-emerald-500'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0 flex-1 overflow-hidden">
+                        <div className="text-3xl sm:text-4xl shrink-0">
+                          {item.bought ? (
+                            <HiOutlineCheckCircle className="text-emerald-500" />
+                          ) : (
+                            <div className="size-8 rounded-full border-2 border-emerald-500 flex items-center justify-center text-transparent hover:text-emerald-500 transition-all">
+                              ✓
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="font-dm-sans font-bold text-base sm:text-lg text-gray-900 dark:text-white truncate">
+                            {item.name}
+                          </div>
+                          <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-500 dark:text-gray-400 truncate">
+                            {qty && (
+                              <span
+                                className={`font-bold ${
+                                  exhausted
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-blue-600 dark:text-blue-400'
+                                }`}
+                              >
+                                {exhausted ? '⚠️ Agotado' : `Tengo: ${qty}`}
+                              </span>
+                            )}
+                            {getCleanStoreLocation(item.location) && (
+                              <span className="flex items-center gap-1 font-medium truncate">
+                                📍 {getCleanStoreLocation(item.location)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0 pl-2">
+                        {item.price !== null && (
+                          <span className="font-syne font-bold text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700/80 px-2.5 py-1 rounded-xl">
+                            ${item.price}
+                          </span>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })
+              ) : (
+                /* 📋 MODO REGULAR CON CONTROLES DE EDICIÓN */
+                quincenalList.map((item) => {
+                  const qty = getItemQuantity(item);
+                  const exhausted = isExhaustedStockQuantity(qty);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-2xl border transition-all gap-2.5 w-full min-w-0 ${
+                        item.bought
+                          ? 'bg-gray-50/80 dark:bg-gray-800/40 border-gray-100 dark:border-gray-800 opacity-60'
+                          : 'bg-white dark:bg-gray-800/90 border-gray-100 dark:border-gray-700 shadow-xs hover:border-gray-200 dark:hover:border-gray-600'
+                      }`}
+                    >
+                      <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => toggleBought(item.id, item.bought)}
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-2xl transition-transform active:scale-90 shrink-0 cursor-pointer rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700/60"
+                          title={item.bought ? 'Marcar como pendiente' : 'Marcar como comprado'}
+                          aria-label={item.bought ? `Marcar ${item.name} como pendiente` : `Marcar ${item.name} como comprado`}
+                        >
+                          {item.bought ? (
+                            <HiOutlineCheckCircle className="text-emerald-500" />
+                          ) : (
+                            <MdOutlineCircle className="text-gray-300 dark:text-gray-600 hover:text-emerald-500" />
+                          )}
+                        </button>
+
+                        <div className="min-w-0 flex-1 overflow-hidden">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`font-dm-sans font-bold text-sm sm:text-base break-words ${
+                                item.bought ? 'line-through text-gray-400 dark:text-gray-500' : 'text-gray-900 dark:text-white'
+                              }`}
+                            >
+                              {item.name}
+                            </span>
+
+                            {qty && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-syne font-bold uppercase tracking-wider shrink-0 ${
+                                  exhausted
+                                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                                    : 'bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300'
+                                }`}
+                              >
+                                {exhausted ? '⚠️ Agotado' : `Tengo: ${qty}`}
+                              </span>
+                            )}
+
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[9px] font-syne font-bold uppercase tracking-wider shrink-0 ${
+                                getItemCategory(item) === 'comida'
+                                  ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300'
+                                  : 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300'
+                              }`}
+                            >
+                              {getItemCategory(item) === 'comida' ? '🍔 Comida' : '🛒 Insumos'}
+                            </span>
+
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[9px] font-syne font-bold uppercase tracking-wider shrink-0 ${
+                                getItemType(item) === 'semanal'
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300'
+                                  : 'bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-300'
+                              }`}
+                            >
+                              {getItemType(item) === 'semanal' ? '🥗 Semanal' : '📦 Hasta Agotar'}
+                            </span>
+                          </div>
+
+                          {getCleanStoreLocation(item.location) && (
+                            <span className="font-inter text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1 mt-0.5 truncate">
+                              <HiOutlineLocationMarker className="text-xs shrink-0 text-emerald-500" />
+                              <span className="truncate">{getCleanStoreLocation(item.location)}</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0 justify-end flex-wrap sm:flex-nowrap">
+                        {!item.bought && (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkAsAgotado(item.id)}
+                            className="min-h-[38px] px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 rounded-xl font-syne text-[10px] font-bold uppercase tracking-wider transition-all flex items-center gap-1 shrink-0 cursor-pointer"
+                            title="Marcar producto como consumido/agotado para comprar en el mandado"
+                          >
+                            <span>⚠️ Agotado</span>
+                          </button>
+                        )}
+
+                        {item.price !== null && (
+                          <span className="font-dm-sans font-bold text-xs text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700/80 px-2.5 py-1.5 rounded-xl shrink-0">
+                            ${item.price.toLocaleString()}
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setHistoryModalItem(item)}
+                          className="min-w-[38px] min-h-[38px] p-2 text-gray-400 hover:text-sky-500 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
+                          title="Ver historial de compras"
+                          aria-label={`Ver historial de ${item.name}`}
+                        >
+                          <HiOutlineClock className="text-base" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(item)}
+                          className="min-w-[38px] min-h-[38px] p-2 text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
+                          title="Editar producto"
+                          aria-label={`Editar ${item.name}`}
+                        >
+                          <HiOutlinePencil className="text-base" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => deleteItem(item.id)}
+                          className="min-w-[38px] min-h-[38px] p-2 text-red-500 dark:text-red-400 bg-red-500/10 dark:bg-red-500/20 hover:bg-red-500/20 dark:hover:bg-red-500/35 border border-red-500/20 dark:border-red-500/30 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
+                          title="Eliminar del mandado"
+                          aria-label={`Eliminar ${item.name}`}
+                        >
+                          <HiOutlineTrash className="text-base" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* ═══ PIE FIJO (SIEMPRE VISIBLE) ═══ */}
+            <div className="shrink-0 pt-3 border-t border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full bg-white dark:bg-gray-900">
+              <div className="text-xs font-inter text-gray-500 space-y-0.5 min-w-0">
+                <div>
+                  Presupuesto total:{' '}
+                  <strong className="text-gray-900 dark:text-white font-dm-sans text-sm">
+                    ${rawQuincenalList.reduce((acc, i) => acc + (i.price || 0), 0).toLocaleString()}
+                  </strong>
+                </div>
+                <div className="truncate text-xs">
+                  Comida:{' '}
+                  <strong className="text-amber-600 dark:text-amber-400 font-dm-sans">
+                    $
+                    {rawQuincenalList
+                      .filter((i) => getItemCategory(i) === 'comida')
+                      .reduce((acc, i) => acc + (i.price || 0), 0)
+                      .toLocaleString()}
+                  </strong>{' '}
+                  | Insumos:{' '}
+                  <strong className="text-indigo-600 dark:text-indigo-400 font-dm-sans">
+                    $
+                    {rawQuincenalList
+                      .filter((i) => getItemCategory(i) === 'insumos')
+                      .reduce((acc, i) => acc + (i.price || 0), 0)
+                      .toLocaleString()}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 justify-end shrink-0">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[44px] px-6 py-2.5 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all hover:scale-105 active:scale-95 text-center shrink-0 cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </motion.div>
+
+          {/* ═══ SUB-MODAL DE 4 PARTES: NUEVO / EDITAR PRODUCTO ═══ */}
+          <AnimatePresence>
+            {showAddForm && (
+              <div
+                className="fixed inset-0 z-[100001] flex items-center justify-center p-3 sm:p-6 bg-black/70 backdrop-blur-md cursor-pointer"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) closeAddModal();
+                }}
+              >
+                <motion.form
+                  onSubmit={handleAddItem}
+                  onClick={(e) => e.stopPropagation()}
+                  initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                  className="bg-white dark:bg-gray-900 rounded-[1.75rem] sm:rounded-[2rem] max-h-[90vh] max-w-lg w-full border border-gray-100 dark:border-gray-800 shadow-2xl flex flex-col overflow-hidden cursor-default"
+                >
+                  {/* 2. Cabecera fija */}
+                  <div className="shrink-0 flex items-center justify-between gap-3 p-4 sm:p-6 border-b border-gray-100 dark:border-gray-800">
+                    <div className="min-w-0">
+                      <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 block">
+                        {editingId ? 'Modo Edición' : 'Catálogo de Mandado'}
+                      </span>
+                      <h3 className="font-dm-sans text-lg sm:text-xl font-bold text-gray-900 dark:text-white truncate">
+                        {editingId ? '✏️ Editar Producto' : '✨ Nuevo Producto'}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={closeAddModal}
+                      aria-label="Cerrar formulario de producto"
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 shrink-0 cursor-pointer"
+                    >
+                      <HiX className="text-xl" />
+                    </button>
+                  </div>
+
+                  {/* 3. Cuerpo scrollable */}
+                  <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-4 overscroll-contain">
+                    <div className="space-y-1.5">
+                      <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 block">
                         Nombre del Producto *
                       </label>
                       <input
                         type="text"
                         required
-                        placeholder="Ej. Claras de Huevo San Juan"
+                        autoFocus
+                        placeholder="Claras de Huevo San Juan, Leche..."
                         value={inputName}
                         onChange={(e) => setInputName(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-xs font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
+                        className="w-full px-4 min-h-[48px] py-2.5 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-sm font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
                       />
+
+                      {/* Detector en vivo de duplicados */}
+                      {liveDuplicateMatches.length > 0 && (
+                        <div className="mt-2 p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/50 space-y-2">
+                          <div className="flex items-center gap-1.5 font-syne text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                            <HiOutlineExclamation className="text-sm shrink-0" />
+                            <span>Ya registrado en tu mandado:</span>
+                          </div>
+                          <div className="space-y-1.5">
+                            {liveDuplicateMatches.map((match) => (
+                              <div
+                                key={match.id}
+                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-gray-900/70 border border-amber-200/50 dark:border-amber-800/40"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-dm-sans font-bold text-xs text-gray-900 dark:text-white truncate">
+                                    {match.name}
+                                  </p>
+                                  <p className="font-inter text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                                    {match.bought ? '✓ Comprado' : '⏳ Pendiente'}
+                                    {getCleanStoreLocation(match.location)
+                                      ? ` · ${getCleanStoreLocation(match.location)}`
+                                      : ''}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {match.bought && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowAddForm(false);
+                                        toggleBought(match.id, match.bought);
+                                      }}
+                                      className="min-h-[36px] px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 font-syne text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                                    >
+                                      Pedir
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEdit(match)}
+                                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-syne text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                                  >
+                                    Editar
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="font-syne text-[9px] font-bold uppercase tracking-widest text-gray-400">
-                        {editingId ? 'Tengo actualmente' : 'Cantidad / Unidad'}
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ej. 1 Litro, 500g, 2 paq"
-                        value={inputQuantity}
-                        onChange={(e) => setInputQuantity(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-xs font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
-                      />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 block">
+                          {editingId ? 'Stock actual' : 'Cantidad / Unidad'}
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="1 Litro, 500g, 2 paq"
+                          value={inputQuantity}
+                          onChange={(e) => setInputQuantity(e.target.value)}
+                          className="w-full px-3.5 min-h-[48px] py-2.5 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-sm font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">
+                            Precio ($)
+                          </label>
+                          {inputPrice && inputType === 'semanal' && (
+                            <span className="font-syne text-[9px] font-bold text-emerald-600 dark:text-emerald-400 truncate">
+                              ×4: ${(parseFloat(inputPrice) * 4 || 0).toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          step="0.5"
+                          placeholder="65.00"
+                          value={inputPrice}
+                          onChange={(e) => setInputPrice(e.target.value)}
+                          className="w-full px-3.5 min-h-[48px] py-2.5 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-sm font-dm-sans font-bold text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
+                        />
+                      </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="font-syne text-[9px] font-bold uppercase tracking-widest text-gray-400">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 block">
+                          Categoría *
+                        </label>
+                        <CustomSelect
+                          searchable={false}
+                          value={inputCategory}
+                          onChange={(val) => setInputCategory(val as any)}
+                          options={[
+                            { value: 'comida', label: '🍔 Comida & Despensa' },
+                            { value: 'insumos', label: '🛒 Insumos & Limpieza' },
+                          ]}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 block">
+                          Tipo de Compra *
+                        </label>
+                        <CustomSelect
+                          searchable={false}
+                          value={inputType}
+                          onChange={(val) => setInputType(val as any)}
+                          options={[
+                            { value: 'semanal', label: '🥗 Semanal (Recurrente)' },
+                            { value: 'ocasional', label: '📦 Hasta Agotar (Ocasional)' },
+                          ]}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 block">
                         Tienda / Pasillo
                       </label>
                       <input
                         type="text"
-                        placeholder="Ej. Walmart, Costco, Frutería"
+                        placeholder="Walmart, Costco, HEB, Frutería..."
                         value={inputLocation}
                         onChange={(e) => setInputLocation(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-xs font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
+                        className="w-full px-4 min-h-[48px] py-2.5 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-sm font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
                       />
+                      {frequentStores.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {frequentStores.map((store) => (
+                            <button
+                              key={store}
+                              type="button"
+                              onClick={() => setInputLocation(store)}
+                              className={`min-h-[36px] px-3 py-1 rounded-lg font-syne text-[10px] font-bold uppercase tracking-wider border transition-all cursor-pointer ${
+                                normalizeMandadoText(inputLocation) === normalizeMandadoText(store)
+                                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-gray-100 dark:bg-gray-800 border-gray-200/70 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-emerald-500/40'
+                              }`}
+                            >
+                              {store}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-                    <div className="space-y-1">
-                      <label className="font-syne text-[9px] font-bold uppercase tracking-widest text-gray-400">
-                        Categoría *
-                      </label>
-                      <CustomSelect
-                        value={inputCategory}
-                        onChange={(val) => setInputCategory(val as any)}
-                        options={[
-                          { value: 'comida', label: '🍔 Comida & Despensa' },
-                          { value: 'insumos', label: '🛒 Insumos & Limpieza' },
-                        ]}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="font-syne text-[9px] font-bold uppercase tracking-widest text-gray-400">
-                        Tipo de Compra *
-                      </label>
-                      <CustomSelect
-                        value={inputType}
-                        onChange={(val) => setInputType(val as any)}
-                        options={[
-                          { value: 'semanal', label: '🥗 Semanal (Recurrente)' },
-                          { value: 'ocasional', label: '📦 Hasta Agotar (Ocasional)' },
-                        ]}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <label className="font-syne text-[9px] font-bold uppercase tracking-widest text-gray-400">
-                          Último Precio ($)
-                        </label>
-                        {inputPrice && (
-                          <span className="font-syne text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
-                            {inputType === 'semanal' ? `×4 mensual: $${(parseFloat(inputPrice) * 4 || 0).toLocaleString()}` : ''}
-                          </span>
-                        )}
-                      </div>
-                      <input
-                        type="number"
-                        step="0.5"
-                        placeholder="Ej. 65"
-                        value={inputPrice}
-                        onChange={(e) => setInputPrice(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-xs font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end gap-2 pt-1">
+                  {/* 4. Pie fijo */}
+                  <div className="shrink-0 flex gap-3 p-4 sm:p-6 border-t border-gray-100 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-900/60">
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowAddForm(false);
-                        setEditingId(null);
-                      }}
-                      className="px-4 py-1.5 text-xs font-syne font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-200/60 dark:hover:bg-gray-700 rounded-xl transition-all"
+                      disabled={savingForm}
+                      onClick={closeAddModal}
+                      className="cursor-pointer min-h-[48px] px-5 text-xs font-syne font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl transition-all"
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-xl shadow-md transition-all flex items-center justify-center gap-1 shrink-0"
+                      disabled={savingForm}
+                      className="cursor-pointer flex-1 min-h-[48px] px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-2xl shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
                     >
                       {editingId ? <HiOutlinePencil className="text-base" /> : <HiOutlinePlus className="text-base" />}
-                      <span>{editingId ? 'Guardar Cambios' : 'Guardar'}</span>
+                      <span>{savingForm ? 'Guardando...' : editingId ? 'Guardar Cambios' : 'Guardar'}</span>
                     </button>
                   </div>
                 </motion.form>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* ═══ SCROLLABLE PRODUCT LIST BODY ═══ */}
-          <div className="flex-1 min-h-0 overflow-y-auto py-2.5 space-y-2 pr-1 w-full touch-pan-y overscroll-contain scrollbar-thin">
-            {quincenalList.length === 0 ? (
-              <div className="p-8 text-center bg-gray-50 dark:bg-gray-800/50 rounded-2xl text-gray-400 space-y-1 my-auto">
-                <p className="font-dm-sans font-bold text-base text-gray-800 dark:text-gray-200">No hay productos en tu mandado semanal</p>
-                <p className="font-inter text-xs">Presiona "+ Producto" para registrar más productos.</p>
               </div>
-            ) : isFocusMode ? (
-              /* 🛒 SUPERMARKET FOCUS MODE: High touch targets, zero clutter, easy one-hand checkoff */
-              quincenalList.map((item) => (
+            )}
+          </AnimatePresence>
+
+          {/* ═══ SUB-MODAL: HISTORIAL DE COMPRA ═══ */}
+          <AnimatePresence>
+            {historyModalItem && (
+              <div
+                className="fixed inset-0 z-[100000] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md cursor-pointer"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setHistoryModalItem(null);
+                }}
+              >
                 <motion.div
-                  key={item.id}
-                  layout
-                  onClick={() => toggleBought(item.id, item.bought)}
-                  className={`flex items-center justify-between p-4 sm:p-5 rounded-2xl border transition-all cursor-pointer select-none active:scale-[0.98] ${
-                    item.bought
-                      ? 'bg-gray-100/60 dark:bg-gray-800/40 border-gray-200/50 dark:border-gray-800 opacity-40 line-through'
-                      : 'bg-white dark:bg-gray-800 border-emerald-300 dark:border-emerald-800 shadow-md hover:border-emerald-500'
-                  }`}
+                  onClick={(e) => e.stopPropagation()}
+                  initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                  className="bg-white dark:bg-gray-900 rounded-3xl p-6 sm:p-8 max-h-[85vh] overflow-y-auto max-w-md w-full border border-gray-100 dark:border-gray-800 shadow-2xl space-y-6 my-auto cursor-default"
                 >
-                  <div className="flex items-center gap-3.5 min-w-0 flex-1 overflow-hidden">
-                    <div className="text-3xl sm:text-4xl shrink-0">
-                      {item.bought ? (
-                        <HiOutlineCheckCircle className="text-emerald-500" />
-                      ) : (
-                        <div className="size-8 rounded-full border-2 border-emerald-500 flex items-center justify-center text-transparent hover:text-emerald-500 transition-all">
-                          ✓
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="p-2.5 bg-sky-50 dark:bg-sky-950/50 text-sky-500 rounded-2xl shrink-0">
+                        <HiOutlineClock className="text-xl" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-dm-sans text-xl font-bold text-gray-900 dark:text-white leading-tight">
+                          Historial de Compra
+                        </h3>
+                        <p className="font-inter text-xs text-gray-400 truncate">{historyModalItem.name}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryModalItem(null)}
+                      aria-label="Cerrar historial"
+                      className="min-w-[40px] min-h-[40px] p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all cursor-pointer flex items-center justify-center"
+                    >
+                      <HiX className="text-lg" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="p-4 bg-gray-50 dark:bg-gray-800/60 rounded-2xl border border-gray-100 dark:border-gray-700/60 space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-syne font-bold uppercase tracking-wider text-gray-400">
+                          Estado Actual:
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-syne text-[10px] font-bold uppercase tracking-wider ${
+                            historyModalItem.bought
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300'
+                              : 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300'
+                          }`}
+                        >
+                          {historyModalItem.bought ? '✓ Comprado' : '⏳ Pendiente'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-syne font-bold uppercase tracking-wider text-gray-400">
+                          Categoría & Tipo:
+                        </span>
+                        <span className="font-dm-sans font-medium text-gray-700 dark:text-gray-200">
+                          {getItemCategory(historyModalItem) === 'comida' ? '🍔 Comida' : '🛒 Insumos'} •{' '}
+                          {getItemType(historyModalItem) === 'semanal' ? '🥗 Semanal' : '📦 Hasta Agotar'}
+                        </span>
+                      </div>
+
+                      {historyModalItem.price !== null && (
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-syne font-bold uppercase tracking-wider text-gray-400">
+                            Precio Registrado:
+                          </span>
+                          <span className="font-dm-sans font-bold text-gray-900 dark:text-white">
+                            ${historyModalItem.price.toLocaleString()}
+                          </span>
                         </div>
                       )}
                     </div>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="font-dm-sans font-bold text-base sm:text-lg text-gray-900 dark:text-white truncate">
-                        {item.name}
-                      </div>
-                      <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-500 dark:text-gray-400 truncate">
-                        {getItemQuantity(item) && (
-                          <span className="font-bold text-blue-600 dark:text-blue-400">
-                            Tengo: {getItemQuantity(item)}
-                          </span>
-                        )}
-                        {getCleanStoreLocation(item.location) && (
-                          <span className="flex items-center gap-1 font-medium truncate">
-                            📍 {getCleanStoreLocation(item.location)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-right shrink-0 pl-2">
-                    {item.price !== null && (
-                      <span className="font-syne font-bold text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700/80 px-2.5 py-1 rounded-xl">
-                        ${item.price}
-                      </span>
-                    )}
-                  </div>
-                </motion.div>
-              ))
-            ) : (
-              /* 📋 REGULAR MODE WITH FULL EDIT CONTROLS */
-              quincenalList.map((item) => (
-                <div
-                  key={item.id}
-                  className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-2xl border transition-all gap-2.5 w-full min-w-0 ${
-                    item.bought 
-                      ? 'bg-gray-50/80 dark:bg-gray-800/40 border-gray-100 dark:border-gray-800 opacity-60' 
-                      : 'bg-white dark:bg-gray-800/90 border-gray-100 dark:border-gray-700 shadow-xs hover:border-gray-200 dark:hover:border-gray-600'
-                  }`}
-                >
-                  <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => toggleBought(item.id, item.bought)}
-                      className="text-2xl transition-transform active:scale-90 shrink-0 mt-0.5 sm:mt-0"
-                      title={item.bought ? 'Marcar como pendiente' : 'Marcar como comprado'}
-                    >
-                      {item.bought ? (
-                        <HiOutlineCheckCircle className="text-emerald-500" />
-                      ) : (
-                        <MdOutlineCircle className="text-gray-300 dark:text-gray-600 hover:text-emerald-500" />
-                      )}
-                    </button>
-
-                    <div className="min-w-0 flex-1 overflow-hidden">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={`font-dm-sans font-bold text-sm sm:text-base break-words ${
-                          item.bought ? 'line-through text-gray-400 dark:text-gray-500' : 'text-gray-900 dark:text-white'
-                        }`}>
-                          {item.name}
-                        </span>
-
-                        {getItemQuantity(item) && (
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-syne font-bold uppercase tracking-wider bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 shrink-0">
-                            Tengo: {getItemQuantity(item)}
-                          </span>
-                        )}
-
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-syne font-bold uppercase tracking-wider shrink-0 ${
-                          getItemCategory(item) === 'comida'
-                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300'
-                            : 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300'
-                        }`}>
-                          {getItemCategory(item) === 'comida' ? '🍔 Comida' : '🛒 Insumos'}
-                        </span>
-
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-syne font-bold uppercase tracking-wider shrink-0 ${
-                          getItemType(item) === 'semanal'
-                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300'
-                            : 'bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-300'
-                        }`}>
-                          {getItemType(item) === 'semanal' ? '🥗 Semanal' : '📦 Hasta Agotar'}
-                        </span>
-                      </div>
-
-                      {getCleanStoreLocation(item.location) && (
-                        <span className="font-inter text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1 mt-0.5 truncate">
-                          <HiOutlineLocationMarker className="text-xs shrink-0 text-emerald-500" />
-                          <span className="truncate">{getCleanStoreLocation(item.location)}</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0 justify-end flex-wrap sm:flex-nowrap">
-                    {!item.bought && (
-                      <button
-                        type="button"
-                        onClick={() => handleMarkAsAgotado(item.id)}
-                        className="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 rounded-lg font-syne text-[10px] font-bold uppercase tracking-wider transition-all flex items-center gap-1 shrink-0 cursor-pointer"
-                        title="Marcar producto como consumido/agotado para comprar en el mandado"
-                      >
-                        <span>⚠️ Agotado</span>
-                      </button>
-                    )}
-
-                    {item.price !== null && (
-                      <span className="font-dm-sans font-bold text-xs text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700/80 px-2.5 py-1 rounded-lg shrink-0">
-                        ${item.price.toLocaleString()}
-                      </span>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setHistoryModalItem(item)}
-                      className="p-1.5 text-gray-400 hover:text-sky-500 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 rounded-xl transition-all shrink-0"
-                      title="Ver historial de compras"
-                    >
-                      <HiOutlineClock className="text-base" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(item)}
-                      className="p-1.5 text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all shrink-0"
-                      title="Editar producto"
-                    >
-                      <HiOutlinePencil className="text-base" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => deleteItem(item.id)}
-                      className="p-1.5 text-red-500 dark:text-red-400 bg-red-500/10 dark:bg-red-500/20 hover:bg-red-500/20 dark:hover:bg-red-500/35 border border-red-500/20 dark:border-red-500/30 rounded-xl transition-all shrink-0"
-                      title="Eliminar del mandado"
-                    >
-                      <HiOutlineTrash className="text-base" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* ═══ FIXED FOOTER SECTION (ALWAYS VISIBLE) ═══ */}
-          <div className="shrink-0 pt-3 border-t border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full bg-white dark:bg-gray-900">
-            <div className="text-xs font-inter text-gray-500 space-y-0.5 min-w-0">
-              <div>
-                Presupuesto total: <strong className="text-gray-900 dark:text-white font-dm-sans text-sm">${rawQuincenalList.reduce((acc, i) => acc + (i.price || 0), 0).toLocaleString()}</strong>
-              </div>
-              <div className="truncate text-xs">
-                Comida: <strong className="text-amber-600 dark:text-amber-400 font-dm-sans">${rawQuincenalList.filter(i => getItemCategory(i) === 'comida').reduce((acc, i) => acc + (i.price || 0), 0).toLocaleString()}</strong> | Insumos: <strong className="text-indigo-600 dark:text-indigo-400 font-dm-sans">${rawQuincenalList.filter(i => getItemCategory(i) === 'insumos').reduce((acc, i) => acc + (i.price || 0), 0).toLocaleString()}</strong>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 justify-end shrink-0">
-              <button
-                onClick={onClose}
-                className="px-6 py-2.5 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all hover:scale-105 active:scale-95 text-center shrink-0"
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* ═══ NESTED MODAL: PURCHASE HISTORY MODAL ═══ */}
-        <AnimatePresence>
-          {historyModalItem && (
-            <div
-              className="fixed inset-0 z-[100000] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md cursor-pointer"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setHistoryModalItem(null);
-              }}
-            >
-              <motion.div
-                onClick={(e) => e.stopPropagation()}
-                initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                className="bg-white dark:bg-gray-900 rounded-3xl p-6 sm:p-8 max-h-[85vh] overflow-y-auto max-w-md w-full border border-gray-100 dark:border-gray-800 shadow-2xl space-y-6 my-auto cursor-default"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 bg-sky-50 dark:bg-sky-950/50 text-sky-500 rounded-2xl">
-                      <HiOutlineClock className="text-xl" />
-                    </div>
-                    <div>
-                      <h3 className="font-dm-sans text-xl font-bold text-gray-900 dark:text-white leading-tight">
-                        Historial de Compra
-                      </h3>
-                      <p className="font-inter text-xs text-gray-400">
-                        {historyModalItem.name}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setHistoryModalItem(null)}
-                    className="p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all"
-                  >
-                    <HiX className="text-lg" />
-                  </button>
-                </div>
-
-                <div className="space-y-4">
-                  {/* Status Summary Card */}
-                  <div className="p-4 bg-gray-50 dark:bg-gray-800/60 rounded-2xl border border-gray-100 dark:border-gray-700/60 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-syne font-bold uppercase tracking-wider text-gray-400">Estado Actual:</span>
-                      <span className={`px-2 py-0.5 rounded-full font-syne text-[10px] font-bold uppercase tracking-wider ${
-                        historyModalItem.bought
-                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300'
-                          : 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300'
-                      }`}>
-                        {historyModalItem.bought ? '✓ Comprado' : '⏳ Pendiente'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-syne font-bold uppercase tracking-wider text-gray-400">Categoría & Tipo:</span>
-                      <span className="font-dm-sans font-medium text-gray-700 dark:text-gray-200">
-                        {getItemCategory(historyModalItem) === 'comida' ? '🍔 Comida' : '🛒 Insumos'} • {getItemType(historyModalItem) === 'semanal' ? '🥗 Semanal' : '📦 Hasta Agotar'}
-                      </span>
-                    </div>
-
-                    {historyModalItem.price !== null && (
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-syne font-bold uppercase tracking-wider text-gray-400">Precio Registrado:</span>
-                        <span className="font-dm-sans font-bold text-gray-900 dark:text-white">
-                          ${historyModalItem.price.toLocaleString()}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* List of Historical Purchase Dates */}
-                  <div className="space-y-2">
-                    <h4 className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500">
-                      Fechas Registradas ({
-                        (() => {
+                    <div className="space-y-2">
+                      <h4 className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500">
+                        Fechas Registradas (
+                        {(() => {
                           const historyList: string[] = [];
                           if (Array.isArray(historyModalItem.purchase_history)) {
                             historyList.push(...historyModalItem.purchase_history);
@@ -1243,268 +1658,292 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                             historyList.push(historyModalItem.created_at);
                           }
                           return historyList.length;
-                        })()
-                      })
-                    </h4>
+                        })()}
+                        )
+                      </h4>
 
-                    {(() => {
-                      const historyList: string[] = [];
-                      if (Array.isArray(historyModalItem.purchase_history)) {
-                        historyList.push(...historyModalItem.purchase_history);
-                      }
-                      if (historyModalItem.updated_at && !historyList.includes(historyModalItem.updated_at)) {
-                        historyList.push(historyModalItem.updated_at);
-                      }
-                      if (historyModalItem.created_at && !historyList.includes(historyModalItem.created_at)) {
-                        historyList.push(historyModalItem.created_at);
-                      }
+                      {(() => {
+                        const historyList: string[] = [];
+                        if (Array.isArray(historyModalItem.purchase_history)) {
+                          historyList.push(...historyModalItem.purchase_history);
+                        }
+                        if (historyModalItem.updated_at && !historyList.includes(historyModalItem.updated_at)) {
+                          historyList.push(historyModalItem.updated_at);
+                        }
+                        if (historyModalItem.created_at && !historyList.includes(historyModalItem.created_at)) {
+                          historyList.push(historyModalItem.created_at);
+                        }
 
-                      // Sort descending by date
-                      const sorted = historyList
-                        .filter(Boolean)
-                        .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+                        const sorted = historyList
+                          .filter(Boolean)
+                          .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
 
-                      if (sorted.length === 0) {
+                        if (sorted.length === 0) {
+                          return (
+                            <div className="p-4 text-center text-xs text-gray-400 font-inter bg-gray-50 dark:bg-gray-800/40 rounded-2xl">
+                              Aún no se registran fechas de compra para este producto.
+                            </div>
+                          );
+                        }
+
                         return (
-                          <div className="p-4 text-center text-xs text-gray-400 font-inter bg-gray-50 dark:bg-gray-800/40 rounded-2xl">
-                            Aún no se registran fechas de compra para este producto.
+                          <div className="space-y-2 max-h-56 overflow-y-auto pr-1 scrollbar-thin">
+                            {sorted.map((dateStr, idx) => {
+                              const dateObj = new Date(dateStr);
+                              const formattedDate = !isNaN(dateObj.getTime())
+                                ? dateObj.toLocaleDateString('es-MX', {
+                                    weekday: 'short',
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })
+                                : dateStr;
+
+                              return (
+                                <div
+                                  key={idx}
+                                  className="flex items-center justify-between p-3 bg-white dark:bg-gray-800/80 rounded-xl border border-gray-100 dark:border-gray-700/60 shadow-2xs"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                                    <span className="font-dm-sans text-xs font-medium text-gray-800 dark:text-gray-200 truncate capitalize">
+                                      {formattedDate}
+                                    </span>
+                                  </div>
+                                  {idx === 0 && (
+                                    <span className="px-2 py-0.5 rounded-full text-[8px] font-syne font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
+                                      Última compra
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         );
-                      }
-
-                      return (
-                        <div className="space-y-2 max-h-56 overflow-y-auto pr-1 scrollbar-thin">
-                          {sorted.map((dateStr, idx) => {
-                            const dateObj = new Date(dateStr);
-                            const formattedDate = !isNaN(dateObj.getTime())
-                              ? dateObj.toLocaleDateString('es-MX', {
-                                  weekday: 'short',
-                                  day: 'numeric',
-                                  month: 'short',
-                                  year: 'numeric',
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })
-                              : dateStr;
-
-                            return (
-                              <div
-                                key={idx}
-                                className="flex items-center justify-between p-3 bg-white dark:bg-gray-800/80 rounded-xl border border-gray-100 dark:border-gray-700/60 shadow-2xs"
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                                  <span className="font-dm-sans text-xs font-medium text-gray-800 dark:text-gray-200 truncate capitalize">
-                                    {formattedDate}
-                                  </span>
-                                </div>
-                                {idx === 0 && (
-                                  <span className="px-2 py-0.5 rounded-full text-[8px] font-syne font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
-                                    Última compra
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-
-                <div className="flex justify-end pt-2 border-t border-gray-100 dark:border-gray-800">
-                  <button
-                    type="button"
-                    onClick={() => setHistoryModalItem(null)}
-                    className="w-full py-3 bg-black dark:bg-white text-white dark:text-black rounded-xl font-syne text-xs font-bold uppercase tracking-wider transition-all hover:scale-105 active:scale-95 text-center shadow-md"
-                  >
-                    Entendido
-                  </button>
-                </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
-
-        {/* ═══ MODAL: CHECK-OFF PURCHASE IN SUPERMARKET (MODO SÚPER) ═══ */}
-        <AnimatePresence>
-          {buyingItem && (
-            <div
-              className="fixed inset-0 z-[100001] flex items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-md cursor-pointer"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setBuyingItem(null);
-              }}
-            >
-              <motion.div
-                onClick={(e) => e.stopPropagation()}
-                initial={{ opacity: 0, scale: 0.92, y: 30 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.92, y: 30 }}
-                className="bg-white dark:bg-gray-900 rounded-[2.5rem] p-6 sm:p-8 max-h-[90vh] overflow-y-auto max-w-md w-full border border-gray-100 dark:border-gray-800 shadow-2xl space-y-5 my-auto cursor-default"
-              >
-                {/* Header */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-2xl shrink-0">
-                      <HiOutlineCheckCircle className="text-2xl" />
+                      })()}
                     </div>
+                  </div>
+
+                  <div className="flex justify-end pt-2 border-t border-gray-100 dark:border-gray-800">
+                    <button
+                      type="button"
+                      onClick={() => setHistoryModalItem(null)}
+                      className="w-full min-h-[44px] py-3 bg-black dark:bg-white text-white dark:text-black rounded-xl font-syne text-xs font-bold uppercase tracking-wider transition-all hover:scale-105 active:scale-95 text-center shadow-md cursor-pointer"
+                    >
+                      Entendido
+                    </button>
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
+
+          {/* ═══ MODAL: TACHAR COMPRA EN TIENDA (MODO SÚPER) ═══ */}
+          <AnimatePresence>
+            {buyingItem && (
+              <div
+                className="fixed inset-0 z-[100001] flex items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-md cursor-pointer"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setBuyingItem(null);
+                }}
+              >
+                <motion.div
+                  onClick={(e) => e.stopPropagation()}
+                  initial={{ opacity: 0, scale: 0.92, y: 30 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.92, y: 30 }}
+                  className="bg-white dark:bg-gray-900 rounded-[2rem] sm:rounded-[2.5rem] p-5 sm:p-8 max-h-[90vh] overflow-y-auto max-w-md w-full border border-gray-100 dark:border-gray-800 shadow-2xl space-y-5 my-auto cursor-default"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-2xl shrink-0">
+                        <HiOutlineCheckCircle className="text-2xl" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 block">
+                          Tachar como Comprado
+                        </span>
+                        <h3 className="font-dm-sans text-xl sm:text-2xl font-bold text-gray-900 dark:text-white leading-tight truncate">
+                          {buyingItem.name}
+                        </h3>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setBuyingItem(null)}
+                      aria-label="Cerrar confirmación de compra"
+                      className="min-w-[40px] min-h-[40px] p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all shrink-0 cursor-pointer flex items-center justify-center"
+                    >
+                      <HiX className="text-xl" />
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleConfirmPurchase} className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 flex items-center justify-between">
+                        <span>¿Cuánto estás gastando? ($) *</span>
+                        {buyingItem.price !== null && (
+                          <span className="text-gray-400 dark:text-gray-500 normal-case font-inter text-[10px]">
+                            Último: ${buyingItem.price}
+                          </span>
+                        )}
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-4 top-1/2 -translate-y-1/2 font-dm-sans font-bold text-lg text-gray-400">
+                          $
+                        </span>
+                        <input
+                          type="number"
+                          step="0.5"
+                          autoFocus
+                          required
+                          placeholder="0.00"
+                          value={spentAmount}
+                          onChange={(e) => setSpentAmount(e.target.value)}
+                          className="w-full pl-9 pr-4 min-h-[48px] py-3 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none font-dm-sans text-lg font-bold text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">
+                        ¿Cuánto compraste?
+                        {sanitizePurchaseQuantity(getItemQuantity(buyingItem))
+                          ? ` (tenías ${sanitizePurchaseQuantity(getItemQuantity(buyingItem))})`
+                          : ''}
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="1 kg, 2 paquetes, 500g, 1 litro..."
+                        value={spentQuantity}
+                        onChange={(e) => setSpentQuantity(e.target.value)}
+                        className="w-full px-4 min-h-[48px] py-3 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none font-inter text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500 transition-all"
+                      />
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {['1 pza', '2 pzas', '1 kg', '1/2 kg', '1 paq', '2 paq', '1 litro'].map((chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => setSpentQuantity(chip)}
+                            className="min-h-[36px] px-3 py-1 bg-gray-100 dark:bg-gray-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-600 dark:hover:text-emerald-400 text-gray-600 dark:text-gray-300 rounded-xl font-syne text-[10px] font-bold transition-all border border-gray-200/50 dark:border-gray-700/50 cursor-pointer"
+                          >
+                            {chip}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setBuyingItem(null)}
+                        className="w-full sm:w-auto min-h-[48px] px-5 py-3 text-xs font-syne font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl transition-all text-center order-2 sm:order-1 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        className="flex-1 min-h-[48px] px-6 py-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-2xl shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 order-1 sm:order-2 cursor-pointer"
+                      >
+                        <HiOutlineCheckCircle className="text-xl" />
+                        <span>Confirmar Compra</span>
+                      </button>
+                    </div>
+                  </form>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
+
+          {/* ═══ MODAL: STOCK ACTUAL AL DESMARCAR ═══ */}
+          <AnimatePresence>
+            {stockItem && (
+              <div
+                className="fixed inset-0 z-[100001] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-md cursor-pointer"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setStockItem(null);
+                }}
+              >
+                <motion.form
+                  onSubmit={handleConfirmStock}
+                  onClick={(e) => e.stopPropagation()}
+                  initial={{ opacity: 0, scale: 0.94, y: 20 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.94, y: 20 }}
+                  className="bg-white dark:bg-gray-900 rounded-[2rem] max-h-[90vh] max-w-md w-full border border-gray-100 dark:border-gray-800 shadow-2xl flex flex-col overflow-hidden cursor-default"
+                >
+                  <div className="shrink-0 flex items-center justify-between p-5 sm:p-6 border-b border-gray-100 dark:border-gray-800">
                     <div className="min-w-0">
-                      <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 block">
-                        Tachar como Comprado
+                      <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400 block">
+                        Volver a pendientes
                       </span>
-                      <h3 className="font-dm-sans text-xl sm:text-2xl font-bold text-gray-900 dark:text-white leading-tight truncate">
-                        {buyingItem.name}
+                      <h3 className="font-dm-sans text-xl font-bold text-gray-900 dark:text-white truncate">
+                        {stockItem.name}
                       </h3>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setStockItem(null)}
+                      aria-label="Cerrar captura de stock"
+                      className="cursor-pointer min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 shrink-0"
+                    >
+                      <HiX className="text-xl" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setBuyingItem(null)}
-                    className="p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all shrink-0"
-                  >
-                    <HiX className="text-xl" />
-                  </button>
-                </div>
-
-                <form onSubmit={handleConfirmPurchase} className="space-y-4">
-                  {/* Input 1: ¿Cuánto estás gastando? */}
-                  <div className="space-y-1.5">
-                    <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 flex items-center justify-between">
-                      <span>¿Cuánto estás gastando? ($) *</span>
-                      {buyingItem.price !== null && (
-                        <span className="text-gray-400 dark:text-gray-500 normal-case font-inter text-[10px]">
-                          Último precio: ${buyingItem.price}
-                        </span>
-                      )}
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-4 top-1/2 -translate-y-1/2 font-dm-sans font-bold text-lg text-gray-400">
-                        $
-                      </span>
-                      <input
-                        type="number"
-                        step="0.5"
-                        autoFocus
-                        required
-                        placeholder="0.00"
-                        value={spentAmount}
-                        onChange={(e) => setSpentAmount(e.target.value)}
-                        className="w-full pl-9 pr-4 py-3 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none font-dm-sans text-lg font-bold text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
-                      />
-                    </div>
-                    <p className="font-inter text-[11px] text-gray-400">
-                      Este gasto se registrará directamente en tu módulo de Finanzas.
-                    </p>
-                  </div>
-
-                  {/* Input 2: ¿Qué cantidad compraste? */}
-                  <div className="space-y-1.5">
-                    <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">
-                      ¿Cuánto compraste?{getItemQuantity(buyingItem) ? ` (tienes ${getItemQuantity(buyingItem)})` : ''}
+                  <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-3">
+                    <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 block">
+                      ¿Cuánto tienes actualmente?
                     </label>
                     <input
                       type="text"
-                      placeholder="Ej. 1 kg, 2 paquetes, 500g, 1 litro..."
-                      value={spentQuantity}
-                      onChange={(e) => setSpentQuantity(e.target.value)}
-                      className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none font-inter text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500 transition-all"
+                      autoFocus
+                      placeholder="1, 2 litros, medio paquete..."
+                      value={stockValue}
+                      onChange={(e) => setStockValue(e.target.value)}
+                      className="w-full px-4 py-3 min-h-[48px] bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none font-inter text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
                     />
-                    {/* Quick Chips */}
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {['1 pza', '2 pzas', '1 kg', '1/2 kg', '1 paq', '2 paq', '1 litro'].map((chip) => (
+                    <div className="flex flex-wrap gap-2">
+                      {['0', '1', '2', '3', 'Poco'].map((chip) => (
                         <button
                           key={chip}
                           type="button"
-                          onClick={() => setSpentQuantity(chip)}
-                          className="px-2.5 py-1 bg-gray-100 dark:bg-gray-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-600 dark:hover:text-emerald-400 text-gray-600 dark:text-gray-300 rounded-xl font-syne text-[10px] font-bold transition-all border border-gray-200/50 dark:border-gray-700/50"
+                          onClick={() => setStockValue(chip)}
+                          className="cursor-pointer min-h-[40px] px-3.5 bg-gray-100 dark:bg-gray-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-gray-600 dark:text-gray-300 rounded-xl font-syne text-xs font-bold border border-gray-200/50 dark:border-gray-700/50"
                         >
                           {chip}
                         </button>
                       ))}
                     </div>
                   </div>
-
-                  {/* Buttons */}
-                  <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
+                  <div className="shrink-0 flex gap-3 p-5 sm:p-6 border-t border-gray-100 dark:border-gray-800">
                     <button
                       type="button"
-                      onClick={() => setBuyingItem(null)}
-                      className="w-full sm:w-auto px-5 py-3 text-xs font-syne font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl transition-all text-center order-2 sm:order-1"
+                      onClick={() => setStockItem(null)}
+                      className="cursor-pointer min-h-[48px] px-5 text-xs font-syne font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl"
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 min-h-[48px] px-6 py-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-2xl shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 order-1 sm:order-2"
+                      className="cursor-pointer flex-1 min-h-[48px] bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-2xl"
                     >
-                      <HiOutlineCheckCircle className="text-xl" />
-                      <span>Confirmar Compra</span>
+                      Guardar
                     </button>
                   </div>
-                </form>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
-
-        {/* ═══ MODAL: STOCK ACTUAL AL DESMARCAR ═══ */}
-        <AnimatePresence>
-          {stockItem && (
-            <div
-              className="fixed inset-0 z-[100001] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-md"
-              onClick={(e) => { if (e.target === e.currentTarget) setStockItem(null); }}
-            >
-              <motion.form
-                onSubmit={handleConfirmStock}
-                onClick={(e) => e.stopPropagation()}
-                initial={{ opacity: 0, scale: 0.94, y: 20 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.94, y: 20 }}
-                className="bg-white dark:bg-gray-900 rounded-[2rem] max-h-[90vh] max-w-md w-full border border-gray-100 dark:border-gray-800 shadow-2xl flex flex-col overflow-hidden"
-              >
-                <div className="shrink-0 flex items-center justify-between p-5 sm:p-6 border-b border-gray-100 dark:border-gray-800">
-                  <div className="min-w-0">
-                    <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400 block">Volver a pendientes</span>
-                    <h3 className="font-dm-sans text-xl font-bold text-gray-900 dark:text-white truncate">{stockItem.name}</h3>
-                  </div>
-                  <button type="button" onClick={() => setStockItem(null)} className="cursor-pointer size-10 flex items-center justify-center rounded-xl text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 shrink-0">
-                    <HiX className="text-xl" />
-                  </button>
-                </div>
-                <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-3">
-                  <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 block">¿Cuánto tienes actualmente?</label>
-                  <input
-                    type="text"
-                    autoFocus
-                    placeholder="Ej. 1, 2 litros, medio paquete..."
-                    value={stockValue}
-                    onChange={(e) => setStockValue(e.target.value)}
-                    className="w-full px-4 py-3 min-h-[48px] bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none font-inter text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
-                  />
-                  <div className="flex flex-wrap gap-2">
-                    {['0', '1', '2', '3', 'Poco'].map((chip) => (
-                      <button key={chip} type="button" onClick={() => setStockValue(chip)} className="cursor-pointer min-h-[40px] px-3.5 bg-gray-100 dark:bg-gray-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-gray-600 dark:text-gray-300 rounded-xl font-syne text-xs font-bold border border-gray-200/50 dark:border-gray-700/50">
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="shrink-0 flex gap-3 p-5 sm:p-6 border-t border-gray-100 dark:border-gray-800">
-                  <button type="button" onClick={() => setStockItem(null)} className="cursor-pointer min-h-[48px] px-5 text-xs font-syne font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl">Cancelar</button>
-                  <button type="submit" className="cursor-pointer flex-1 min-h-[48px] bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-2xl">Guardar</button>
-                </div>
-              </motion.form>
-            </div>
-          )}
-        </AnimatePresence>
-      </div>
-    </AnimatePresence>
-    <MandadoScannerModal
-      isOpen={showScannerModal}
-      onClose={() => setShowScannerModal(false)}
-      onApplied={fetchItemsAndAutoSeed}
-    />
-  </>,
+                </motion.form>
+              </div>
+            )}
+          </AnimatePresence>
+        </div>
+      </AnimatePresence>
+      <MandadoScannerModal
+        isOpen={showScannerModal}
+        onClose={() => setShowScannerModal(false)}
+        onApplied={handleScannerApplied}
+      />
+    </>,
     document.body
   );
 }
