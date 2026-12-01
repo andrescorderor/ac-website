@@ -136,7 +136,7 @@
   white-space: nowrap;
 }
 
-#admin-workspace .admin-status-pill {
+.admin-status-pill {
   display: inline-flex;
   align-items: center;
   min-height: 24px;
@@ -147,53 +147,53 @@
   white-space: nowrap;
 }
 
-#admin-workspace .admin-status-success {
+.admin-status-success {
   color: #087b55;
   background: #e9f8f1;
   border-color: #c9eedc;
 }
-#admin-workspace .admin-status-warning {
+.admin-status-warning {
   color: #98620a;
   background: #fff6df;
   border-color: #f4e2ad;
 }
-#admin-workspace .admin-status-danger {
+.admin-status-danger {
   color: #b42336;
   background: #fff0f1;
   border-color: #f7cdd2;
 }
-#admin-workspace .admin-status-neutral {
+.admin-status-neutral {
   color: #5c6472;
   background: #f1f3f6;
   border-color: #e4e7ec;
 }
-#admin-workspace .admin-status-info {
+.admin-status-info {
   color: #2452d5;
   background: #edf2ff;
   border-color: #d7e1ff;
 }
 
-.dark #admin-workspace .admin-status-success {
+.dark .admin-status-success {
   color: #7ce0b7;
   background: #123b2e;
   border-color: #205c46;
 }
-.dark #admin-workspace .admin-status-warning {
+.dark .admin-status-warning {
   color: #f3ca72;
   background: #3d3015;
   border-color: #5e4818;
 }
-.dark #admin-workspace .admin-status-danger {
+.dark .admin-status-danger {
   color: #ffa0aa;
   background: #451c23;
   border-color: #6a2731;
 }
-.dark #admin-workspace .admin-status-neutral {
+.dark .admin-status-neutral {
   color: #c0c5ce;
   background: #252a32;
   border-color: #363c47;
 }
-.dark #admin-workspace .admin-status-info {
+.dark .admin-status-info {
   color: #a6baff;
   background: #202b4b;
   border-color: #344779;

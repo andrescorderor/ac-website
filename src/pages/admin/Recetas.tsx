@@ -141,8 +141,7 @@ export default function Recetas() {
   // Diet Modals State
   const [pickerTarget, setPickerTarget] = useState<{ day: DietDayKey; slot: MealSlotKey } | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
-  const [pickerPortion, setPickerPortion] = useState('');
-  const [pickerFilterCat, setPickerFilterCat] = useState<string>('Sugeridas');
+  const [pickerFilterCat, setPickerFilterCat] = useState<string>('Todas');
 
   const [copyModalOpen, setCopyModalOpen] = useState(false);
   const [copyTargetDays, setCopyTargetDays] = useState<DietDayKey[]>([]);
@@ -236,32 +235,41 @@ export default function Recetas() {
     }
     setPickerTarget({ day, slot });
     setPickerSearch('');
-    setPickerPortion('');
     setPickerFilterCat('Todas');
   };
 
-  const handleAddDishToSlot = async (recipe: Recipe) => {
+  const handleToggleDishInSlot = async (recipe: Recipe) => {
     if (!pickerTarget) return;
     const { day, slot } = pickerTarget;
-    const newEntry = {
-      id: `${day}-${slot}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      recipeId: recipe.id,
-      portion: pickerPortion.trim() || undefined,
-    };
-
     const currentDay = dietPlanRef.current[day] || createEmptyDayPlan();
+    const currentSlotList = currentDay[slot] || [];
+    const alreadyAssigned = currentSlotList.some((e) => e.recipeId === recipe.id);
+
+    const nextSlotList = alreadyAssigned
+      ? currentSlotList.filter((e) => e.recipeId !== recipe.id)
+      : [
+          ...currentSlotList,
+          {
+            id: `${day}-${slot}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            recipeId: recipe.id,
+          },
+        ];
+
     const nextPlan: WeeklyDietPlan = {
       ...dietPlanRef.current,
       [day]: {
         ...currentDay,
-        [slot]: [...(currentDay[slot] || []), newEntry],
+        [slot]: nextSlotList,
       },
     };
 
     await persistDietPlan(nextPlan);
-    setPickerPortion('');
     const slotLabel = MEAL_SLOTS.find((s) => s.key === slot)?.label || slot;
-    toast.success(`"${recipe.name}" añadido a ${slotLabel}`);
+    if (alreadyAssigned) {
+      toast.info(`"${recipe.name}" quitado de ${slotLabel}`);
+    } else {
+      toast.success(`"${recipe.name}" añadido a ${slotLabel}`);
+    }
   };
 
   const handleRemoveDishFromSlot = async (day: DietDayKey, slot: MealSlotKey, entryId: string) => {
@@ -1301,84 +1309,81 @@ export default function Recetas() {
                 </div>
 
                 <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-                    <div className="relative sm:col-span-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="relative sm:col-span-2">
                       <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#737b89] text-base pointer-events-none" />
                       <input
                         type="text"
                         value={pickerSearch}
                         onChange={(e) => setPickerSearch(e.target.value)}
-                        placeholder="Buscar platillo..."
+                        placeholder="Buscar receta o ingrediente..."
                         className="w-full pl-10 pr-3.5 min-h-[44px] rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-sm text-[#171a21] dark:text-white outline-none focus:border-[#315efb]"
                       />
                     </div>
-                    <div className="sm:col-span-2">
-                      <input
-                        type="text"
-                        value={pickerPortion}
-                        onChange={(e) => setPickerPortion(e.target.value)}
-                        placeholder="Porción opcional (1 taza, 200g)"
-                        title="Nota opcional de porción o gramaje al agregar el platillo"
-                        className="w-full px-3.5 min-h-[44px] rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] text-sm text-[#171a21] dark:text-white outline-none focus:border-[#315efb]"
+                    <div>
+                      <CustomSelect
+                        value={pickerFilterCat}
+                        onChange={setPickerFilterCat}
+                        options={[
+                          { value: 'Todas', label: 'Todas las categorías' },
+                          ...CATEGORIES.map((c) => ({ value: c, label: c })),
+                        ]}
                       />
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {['Todas', ...CATEGORIES].map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setPickerFilterCat(cat)}
-                        className={`px-2.5 min-h-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                          pickerFilterCat === cat
-                            ? 'bg-[#315efb] text-white border-[#315efb]'
-                            : 'bg-[#f7f8fa] dark:bg-[#101216] text-[#737b89] border-[#e3e6eb] dark:border-[#2b3039]'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
-                  </div>
-
                   {pickerFilteredRecipes.length === 0 ? (
-                    <EmptyState title="No se encontraron recetas con ese filtro" />
+                    <div className="rounded-xl border border-dashed border-[#e3e6eb] dark:border-[#2b3039] p-8 text-center">
+                      <p className="text-sm font-medium text-[#737b89]">No se encontraron recetas con ese filtro.</p>
+                    </div>
                   ) : (
                     <div className="space-y-2">
                       {pickerFilteredRecipes.map((rec) => {
-                        const alreadyCount = (dietPlan[pickerTarget.day]?.[pickerTarget.slot] || []).filter(
+                        const isAssigned = (dietPlan[pickerTarget.day]?.[pickerTarget.slot] || []).some(
                           (e) => e.recipeId === rec.id
-                        ).length;
+                        );
 
                         return (
-                          <div
+                          <button
                             key={rec.id}
-                            className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039]"
+                            type="button"
+                            onClick={() => handleToggleDishInSlot(rec)}
+                            className={`w-full flex items-center justify-between gap-3 p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                              isAssigned
+                                ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400/70 dark:border-emerald-700/60'
+                                : 'bg-[#f7f8fa] dark:bg-[#101216] border-[#e3e6eb] dark:border-[#2b3039] hover:border-[#315efb]'
+                            }`}
                           >
                             <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <span className="text-xl shrink-0">{rec.emoji}</span>
+                              <span
+                                className={`size-9 rounded-xl flex items-center justify-center text-lg shrink-0 border ${
+                                  isAssigned
+                                    ? 'bg-emerald-500 border-emerald-500 text-white'
+                                    : 'bg-white dark:bg-[#181b21] border-[#e3e6eb] dark:border-[#2b3039]'
+                                }`}
+                              >
+                                {isAssigned ? <HiOutlineCheck className="text-base" /> : rec.emoji}
+                              </span>
                               <div className="min-w-0">
                                 <p className="font-dm-sans text-sm font-bold text-[#171a21] dark:text-white truncate">
                                   {rec.name}
                                 </p>
-                                <div className="flex items-center gap-1.5 mt-0.5">
-                                  <span className="font-mono text-[10px] text-[#737b89]">{rec.category}</span>
-                                  {alreadyCount > 0 && (
-                                    <StatusPill tone="success">Asignado ({alreadyCount})</StatusPill>
-                                  )}
-                                </div>
+                                <span className="font-mono text-[10px] text-[#737b89] block mt-0.5">
+                                  {rec.category}
+                                </span>
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => handleAddDishToSlot(rec)}
-                              className="px-3.5 min-h-[44px] rounded-xl bg-[#315efb] hover:bg-[#254edb] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                            <span
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors ${
+                                isAssigned
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-white dark:bg-[#181b21] border border-[#e3e6eb] dark:border-[#2b3039] text-[#171a21] dark:text-gray-200'
+                              }`}
                             >
-                              <HiOutlinePlus className="text-sm" />
-                              <span>Añadir</span>
-                            </button>
-                          </div>
+                              {isAssigned ? 'En el menú' : 'Seleccionar'}
+                            </span>
+                          </button>
                         );
                       })}
                     </div>
