@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/ac-website-icon.svg" alt="Logo" width="100" />
   
-  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.3.0) 🔍✨
+  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.4.0) 🔍✨
   
   **Welcome to my personal ecosystem: a professional portfolio and a custom productivity hub.**  
   Built with UX/UI best practices, premium design, and a focus on mobile-first efficiency.
@@ -16,11 +16,14 @@
 
 ---
 
-## 🚀 Overview (Version 10.3.0)
+## 🚀 Overview (Version 10.4.0)
 
 This repository hosts a dual-purpose platform:
 1. **Professional Portfolio & Organic Acquisition Engine:** An interactive technical CV & automated B2B lead-generation hub featuring programmatic SEO service/location pages, technical guides, static HTML prerendering, interactive diagnostic/estimator/QA tools, a zero-cost guided scope assistant, and IndexNow auto-indexing.
-2. **Personal Panel PWA (v10.3.0):** An executive personal operating system featuring:
+2. **Personal Panel PWA (v10.4.0):** An executive personal operating system featuring:
+   * **Depuración del Workspace Personal sin Módulo CRM de Leads (`v10.4.0`):**
+     * **Enfoque 100% Personal en el Panel:** Se retira por completo el módulo de CRM de prospectos (`Leads.tsx`, `/admin/panel/leads`, `public_leads`) del menú lateral, rutas, métricas de `DashboardHome`, `CommandPalette`, `pinned.ts` y `Respaldo.tsx` (15 tablas personales).
+     * **Envío Público Directo vía EmailJS (`src/lib/contactEmail.ts`):** Los formularios del portafolio público, diagnóstico interactivo, páginas de servicio y asistente guiado continúan enviando notificaciones directas por correo y WhatsApp sin almacenar registros CRM en el panel.
    * **Módulo de Recordatorios con Recurrencia Flexible Multi-Frecuencia (`Recordatorios.tsx`, `src/lib/reminderMeta.ts`, `Calendario.tsx` — `v10.3.0`):**
      * **Evolución de Fechas Importantes a Recordatorios:** Rediseño completo sobre `WorkspacePrimitives` con métricas accionables (*Para hoy*, *Próximos 7 días*, *Recurrentes*, *Activos*), categorías ampliadas (*Personal*, *Trabajo*, *Pago*, *Hogar*, *Salud*, *Cumpleaños*, *Documento*, *Otro*), edición directa restaurada y acción de 1 clic **Marcar hecho hoy / Marcar atendido**.
      * **Motor de Recurrencia por Días de la Semana e Intervalos (`reminderMeta.ts`):** Soporta recordatorios **Una vez**, **Diarios** (*cada N días*), **Semanales con selección de días** (ej. *cada miércoles* o *cada 2 semanas Lun/Mié*), **Quincenales** (*días 1 y 15*), **Mensuales** (*cada N meses*) y **Anuales**, sin requerir migración SQL manual.
@@ -245,9 +248,9 @@ The productivity hub is a mobile-optimized private dashboard with 12 specialized
 
 ---
 
-## ✨ Design System & Master UX Specs (v10.3.0)
+## ✨ Design System & Master UX Specs (v10.4.0)
 
-*   🏷️ **Automatic Commit-Based Versioning (`v10.3.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
+*   🏷️ **Automatic Commit-Based Versioning (`v10.4.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
 *   📌 **Sincronización Inteligente de Elementos Fijados:** Los elementos completados o eliminados (tareas terminadas, deudas liquidadas, compras realizadas o registros borrados) se purgan automáticamente de los elementos fijados tanto en Supabase como en la vista de inicio, y la navegación dirige con precisión a sus respectivos módulos sin forzar modales.
 *   📲 **Soporte Apple Web Push en Segundo Plano (iOS / Móvil):** Arquitectura VAPID con suscripción automática del dispositivo y despacho de notificaciones Push diarias a las 08:00 AM para tareas vencidas, riegos de plantas y eventos.
 *   🕒 **Historial de Compras por Producto de Mandado:** Registro y consulta de fechas históricas de compra por cada producto del mandado quincenal e insumos con acceso directo junto a las acciones de editar y eliminar.

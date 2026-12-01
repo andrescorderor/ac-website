@@ -7,7 +7,7 @@ import { IoLogoWhatsapp } from 'react-icons/io';
 import SignatureMark from '@components/common/SignatureMark';
 import { getGuideBySlug, getServiceBySlug, SERVICE_LANDINGS } from '@/data/seoContent';
 import { usePageSeo } from '@/lib/usePageSeo';
-import { submitPublicLead } from '@/lib/leads';
+import { sendPublicContactEmail } from '@/lib/contactEmail';
 import '@components/home/portfolio-home.css';
 
 export default function ServiceLandingPage() {
@@ -74,7 +74,7 @@ export default function ServiceLandingPage() {
     if (!fullName.trim() || !email.trim()) return;
     setSending(true);
     setStatus('idle');
-    const res = await submitPublicLead({
+    const emailSent = await sendPublicContactEmail({
       fullName,
       email,
       company,
@@ -84,7 +84,7 @@ export default function ServiceLandingPage() {
       metadata: { serviceSlug: service.slug, language: lang },
     });
     setSending(false);
-    if (res.savedToSupabase || res.emailSent) {
+    if (emailSent) {
       setStatus('success');
       setFullName('');
       setEmail('');

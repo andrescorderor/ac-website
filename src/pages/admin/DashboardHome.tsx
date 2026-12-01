@@ -18,7 +18,6 @@ import {
   HiOutlineCheckCircle,
   HiOutlineBookOpen,
   HiOutlineSparkles,
-  HiOutlineBriefcase,
   HiX,
 } from 'react-icons/hi';
 import { FaDumbbell } from 'react-icons/fa';
@@ -62,7 +61,6 @@ export default function DashboardHome() {
     checklist: 0,
     recipes: 0,
     plants: 0,
-    leads: 0,
   });
   const [briefing, setBriefing] = useState<{
     plantsToWater: { id: string; nickname: string; emoji: string; daysDiff: number }[];
@@ -122,8 +120,6 @@ export default function DashboardHome() {
         return 'Recetas 🍽️';
       case 'plant':
         return 'Plantas 🪴';
-      case 'lead':
-        return 'Prospectos 💼';
       default:
         return type;
     }
@@ -169,7 +165,6 @@ export default function DashboardHome() {
         recipesRes,
         plantsRes,
         bookmarksRes,
-        leadsRes,
         checklistRes,
       ] = await Promise.all([
         typesPresent.has('task') ? supabase.from('tasks').select('id, completed') : Promise.resolve({ data: [] }),
@@ -182,7 +177,6 @@ export default function DashboardHome() {
         typesPresent.has('recipe') ? supabase.from('recipes').select('id') : Promise.resolve({ data: [] }),
         typesPresent.has('plant') ? supabase.from('plants').select('id') : Promise.resolve({ data: [] }),
         typesPresent.has('bookmark') ? supabase.from('bookmarks').select('id') : Promise.resolve({ data: [] }),
-        typesPresent.has('lead') ? supabase.from('public_leads').select('id') : Promise.resolve({ data: [] }),
         typesPresent.has('checklist')
           ? supabase.from('monthly_checklist_items').select('id').eq('active', true)
           : Promise.resolve({ data: [] }),
@@ -199,7 +193,6 @@ export default function DashboardHome() {
       const existingRecipeIds = new Set((recipesRes.data as any[])?.map((r) => r.id) || []);
       const existingPlantIds = new Set((plantsRes.data as any[])?.map((p) => p.id) || []);
       const existingBookmarkIds = new Set((bookmarksRes.data as any[])?.map((b) => b.id) || []);
-      const existingLeadIds = new Set((leadsRes.data as any[])?.map((l) => l.id) || []);
       const existingChecklistIds = new Set((checklistRes.data as any[])?.map((c) => c.id) || []);
 
       const validPinned: PinnedItem[] = [];
@@ -238,9 +231,6 @@ export default function DashboardHome() {
           case 'bookmark':
             isAlive = existingBookmarkIds.has(item.id);
             break;
-          case 'lead':
-            isAlive = existingLeadIds.has(item.id);
-            break;
           case 'checklist':
             isAlive = existingChecklistIds.has(item.id);
             break;
@@ -277,11 +267,11 @@ export default function DashboardHome() {
 
     try {
       const cachedDashboard = await fetchWithCache(
-        'dashboard_stats_and_briefing_v3',
+        'dashboard_stats_and_briefing_v4',
         async () => {
           const currentMonthYear = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
 
-          const [exp, tsk, vlt, dbt, shp, rem, bkm, nts, prj, chk, rec, plt, sal, lds] = await Promise.all([
+          const [exp, tsk, vlt, dbt, shp, rem, bkm, nts, prj, chk, rec, plt, sal] = await Promise.all([
             supabase.from('finance_expenses').select('amount, category, concept, date, created_at'),
             supabase.from('tasks').select('id, title, description, priority, due_date').eq('completed', false),
             supabase.from('vault_items').select('*', { count: 'exact', head: true }),
@@ -304,7 +294,6 @@ export default function DashboardHome() {
             supabase.from('recipes').select('*', { count: 'exact', head: true }),
             supabase.from('plants').select('id, nickname, species, emoji, watering_frequency_days, last_watered_at'),
             supabase.from('finance_salary').select('amount').eq('user_id', user.id).limit(1),
-            supabase.from('public_leads').select('*', { count: 'exact', head: true }).eq('status', 'nuevo'),
           ]);
 
           const computedStats = {
@@ -320,7 +309,6 @@ export default function DashboardHome() {
             checklist: chk.count || 0,
             recipes: rec.count || 0,
             plants: plt.data?.length || 0,
-            leads: lds.error ? 0 : lds.count || 0,
           };
 
           const today = new Date();
@@ -510,7 +498,6 @@ export default function DashboardHome() {
 
   const getItemTone = (type: string): 'success' | 'warning' | 'danger' | 'neutral' | 'info' => {
     switch (type) {
-      case 'lead':
       case 'note':
       case 'shopping':
       case 'plant':
@@ -529,14 +516,6 @@ export default function DashboardHome() {
   };
 
   const cards = [
-    {
-      label: 'Prospectos Nuevos',
-      rawVal: stats.leads,
-      isMonetary: false,
-      icon: HiOutlineBriefcase,
-      color: 'bg-[#315efb]',
-      path: '/admin/panel/leads',
-    },
     {
       label: 'Gastos Mensuales',
       rawVal: `$${stats.expenses.toLocaleString()}`,
@@ -666,7 +645,7 @@ export default function DashboardHome() {
             Hola, <span className="text-[#315efb] dark:text-[#8ba3ff]">Andrés</span>
           </>
         }
-        description="Prioridades operativas, prospectos orgánicos, agenda y señales clave en una sola vista."
+        description="Prioridades operativas, agenda, finanzas y señales clave en una sola vista."
         actions={
           <>
             <button
@@ -708,9 +687,8 @@ export default function DashboardHome() {
         }
       />
 
-      <MetricStrip columns={5}>
+      <MetricStrip>
         <MetricItem label="Tareas abiertas" value={stats.tasks} detail="Pendientes de ejecución" />
-        <MetricItem label="Prospectos nuevos" value={stats.leads} detail="Por atender en CRM" />
         <MetricItem label="Proyectos" value={stats.projects} detail="En seguimiento" />
         <MetricItem label="Recordatorios (5d)" value={briefing.upcomingEvents.length} detail="Próximos 5 días" />
         <MetricItem label="Lista de compras" value={briefing.pendingShoppingCount} detail="Por completar" />
@@ -943,7 +921,7 @@ export default function DashboardHome() {
         {pinnedItems.length === 0 ? (
           <EmptyState
             title="Sin elementos fijados en tu tablero"
-            detail="Fija cualquier tarea, prospecto, nota o fecha clave usando el icono 📍 desde la búsqueda global (Ctrl + K)."
+            detail="Fija cualquier tarea, recordatorio, nota o dato clave usando el icono 📍 desde la búsqueda global (Ctrl + K)."
           />
         ) : filteredPinned.length === 0 ? (
           <EmptyState title="No hay elementos fijados para esta categoría" />

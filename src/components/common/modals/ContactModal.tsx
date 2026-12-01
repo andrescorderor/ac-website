@@ -13,7 +13,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useAccessibleModal } from './Modal';
 import SignatureMark from '../SignatureMark';
-import { submitPublicLead } from '@/lib/leads';
+import { sendPublicContactEmail } from '@/lib/contactEmail';
 
 export const CONTACT_MODAL_EVENT = 'ac_open_contact_modal';
 
@@ -112,14 +112,14 @@ export default function ContactModal({
     setSubmitState('idle');
 
     try {
-      const res = await submitPublicLead({
+      const emailSent = await sendPublicContactEmail({
         fullName,
         email,
         serviceInterest: selectedTopic || 'Consulta General',
         source: 'contact_modal',
         message: rawMessage,
       });
-      if (res.savedToSupabase || res.emailSent) {
+      if (emailSent) {
         reset();
         setSubmitState('success');
       } else {

@@ -12,7 +12,7 @@ import {
   HiOutlineSparkles,
 } from 'react-icons/hi2';
 import { IoLogoWhatsapp } from 'react-icons/io';
-import { submitPublicLead, LeadSource } from '@/lib/leads';
+import { sendPublicContactEmail, PublicContactSource } from '@/lib/contactEmail';
 import { usePageSeo } from '@/lib/usePageSeo';
 import '@components/home/portfolio-home.css';
 
@@ -301,7 +301,7 @@ export default function DiagnosticHubPage() {
   const activeSummaryPayload = useMemo(() => {
     if (activeTab === 'diagnostico') {
       return {
-        source: 'diagnostico' as LeadSource,
+        source: 'diagnostico' as PublicContactSource,
         serviceInterest: spanish ? 'Digitalización y Optimización de Procesos' : 'Process Digitization & Optimization',
         score: diagnosticResult.score,
         summary: `${diagnosticResult.tier} · Score ${diagnosticResult.score}/100 · ~${diagnosticResult.hoursSavedPerMonth}h/mes recuperables`,
@@ -309,14 +309,14 @@ export default function DiagnosticHubPage() {
     }
     if (activeTab === 'estimador') {
       return {
-        source: 'estimador' as LeadSource,
+        source: 'estimador' as PublicContactSource,
         serviceInterest: estimatorResult.solutionLabel,
         score: estimatorResult.score,
         summary: `${estimatorResult.solutionLabel} (${scopeSize.toUpperCase()}) · ${estimatorResult.weeksRange} · Addons: ${addons.join(', ') || 'base'}`,
       };
     }
     return {
-      source: 'checklist_qa' as LeadSource,
+      source: 'checklist_qa' as PublicContactSource,
       serviceInterest: spanish ? 'Pruebas de Software y QA' : 'Software Testing & QA',
       score: qaResult.pct,
       summary: `QA Readiness ${qaResult.pct}% (${qaResult.readinessLabel}) · Brechas: ${qaResult.missingItems.length}`,
@@ -334,7 +334,7 @@ export default function DiagnosticHubPage() {
     if (!fullName.trim() || !email.trim()) return;
     setSending(true);
     setSubmitStatus('idle');
-    const res = await submitPublicLead({
+    const emailSent = await sendPublicContactEmail({
       fullName,
       email,
       company,
@@ -350,7 +350,7 @@ export default function DiagnosticHubPage() {
       },
     });
     setSending(false);
-    if (res.savedToSupabase || res.emailSent) {
+    if (emailSent) {
       setSubmitStatus('success');
       setFullName('');
       setEmail('');

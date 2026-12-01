@@ -44,7 +44,6 @@ import {
   HiOutlineCalculator,
   HiOutlineTemplate,
   HiOutlineGlobe,
-  HiOutlineBriefcase,
   HiOutlineChevronDoubleLeft,
   HiOutlineChevronDoubleRight,
 } from 'react-icons/hi';
@@ -75,7 +74,6 @@ const menuGroups = [
   {
     title: 'Conocimiento & Marca',
     items: [
-      { icon: HiOutlineBriefcase, label: 'Prospectos CRM', path: '/admin/panel/leads' },
       { icon: HiOutlineDocumentText, label: 'Notas', path: '/admin/panel/notas' },
       { icon: HiOutlineExternalLink, label: 'Enlaces', path: '/admin/panel/enlaces' },
       { icon: HiOutlineTemplate, label: 'Prompts', path: '/admin/panel/prompts' },
@@ -185,7 +183,6 @@ function DashboardLayoutContent() {
     '/admin/panel/prompts': 'Prompts & Variables • Panel Privado',
     '/admin/panel/divisor': 'Divisor de Cuentas • Panel Privado',
     '/admin/panel/portafolio': 'Mini-CMS Portafolio • Panel Privado',
-    '/admin/panel/leads': 'Prospectos CRM • Panel Privado',
     '/admin/panel/papelera': 'Papelera de Reciclaje • Panel Privado',
   };
 
@@ -415,7 +412,7 @@ function DashboardLayoutContent() {
 
           <div className={`text-center select-none pt-1 ${isDesktopCollapsed ? 'hidden' : ''}`}>
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.3.0
+              VERSIÓN v10.4.0
             </span>
           </div>
         </div>
@@ -585,7 +582,7 @@ function DashboardLayoutContent() {
 
           <div className="text-center select-none pt-1.5">
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.3.0
+              VERSIÓN v10.4.0
             </span>
           </div>
         </div>
@@ -609,7 +606,7 @@ function DashboardLayoutContent() {
               className="flex items-center gap-3 px-3.5 min-h-[44px] py-2 bg-[#f7f8fa] dark:bg-[#101216] hover:bg-[#eef0f4] dark:hover:bg-[#20242c] border border-[#e3e6eb] dark:border-[#2b3039] rounded-xl text-sm text-[#737b89] dark:text-[#9ca3af] max-w-md w-full transition-colors cursor-pointer"
             >
               <HiOutlineSearch aria-hidden="true" className="text-base shrink-0" />
-              <span className="truncate">Buscar tareas, prospectos, notas o finanzas...</span>
+              <span className="truncate">Buscar tareas, recordatorios, notas o finanzas...</span>
               <kbd className="ml-auto px-2 py-0.5 bg-white dark:bg-[#181b21] border border-[#e3e6eb] dark:border-[#2b3039] rounded-md text-[10px] font-mono shrink-0">
                 Ctrl K
               </kbd>

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { HiOutlineArrowRight, HiOutlineSparkles, HiOutlineXMark } from 'react-icons/hi2';
 import { IoLogoWhatsapp } from 'react-icons/io';
-import { submitPublicLead } from '@/lib/leads';
+import { sendPublicContactEmail } from '@/lib/contactEmail';
 
 type NeedKey = 'software' | 'process' | 'qa' | 'diagnostic';
 type StageKey = 'idea' | 'manual' | 'active_bugs' | 'team_support';
@@ -64,7 +64,7 @@ export default function ScopeAssistantWidget() {
     setSending(true);
     const needLabel = spanish ? selectedNeedObj.es : selectedNeedObj.en;
     const stageLabel = selectedStageObj ? (spanish ? selectedStageObj.es : selectedStageObj.en) : '';
-    await submitPublicLead({
+    await sendPublicContactEmail({
       fullName,
       email,
       serviceInterest: needLabel,

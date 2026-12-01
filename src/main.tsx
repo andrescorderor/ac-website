@@ -144,7 +144,6 @@ const Calendario = lazyWithRetry(() => import('@pages/admin/Calendario'));
 const Prompts = lazyWithRetry(() => import('@pages/admin/Prompts'));
 const DivisorCuentas = lazyWithRetry(() => import('@pages/admin/DivisorCuentas'));
 const PortafolioCMS = lazyWithRetry(() => import('@pages/admin/PortafolioCMS'));
-const Leads = lazyWithRetry(() => import('@pages/admin/Leads'));
 const Papelera = lazyWithRetry(() => import('@pages/admin/Papelera'));
 
 const PageLoader = () => (
@@ -364,14 +363,6 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoader />}>
             <PortafolioCMS />
-          </Suspense>
-        ),
-      },
-      {
-        path: 'leads',
-        element: (
-          <Suspense fallback={<PageLoader />}>
-            <Leads />
           </Suspense>
         ),
       },

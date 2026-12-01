@@ -2,7 +2,7 @@ import { supabase } from './supabase';
 
 export type PinnedItem = {
   id: string;
-  type: 'note' | 'task' | 'debt' | 'vault' | 'shopping' | 'reminder' | 'project' | 'checklist' | 'recipe' | 'finance' | 'plant' | 'bookmark' | 'workout' | 'lead' | 'backup';
+  type: 'note' | 'task' | 'debt' | 'vault' | 'shopping' | 'reminder' | 'project' | 'checklist' | 'recipe' | 'finance' | 'plant' | 'bookmark' | 'workout' | 'backup';
   title: string;
   subtitle?: string;
   path: string;
@@ -14,7 +14,8 @@ const STORAGE_KEY = 'ac_pinned_items_v1';
 export function getPinnedItems(): PinnedItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((i: any) => i?.type !== 'lead') : [];
   } catch {
     return [];
   }
