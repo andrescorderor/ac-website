@@ -258,7 +258,14 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
   const allMandado = items.filter(isMandadoItem);
 
   const rawQuincenalList = useMemo(() => {
-    return allMandado.filter(
+    // Priorizar el registro actualizado más recientemente para evitar que duplicados viejos oculten una compra reciente
+    const sortedRecent = [...allMandado].sort((a, b) => {
+      const ta = new Date(a.updated_at || a.created_at || 0).getTime();
+      const tb = new Date(b.updated_at || b.created_at || 0).getTime();
+      if (tb !== ta) return tb - ta;
+      return Number(b.bought) - Number(a.bought);
+    });
+    return sortedRecent.filter(
       (item, index, self) =>
         index === self.findIndex((t) => normalizeMandadoText(t.name) === normalizeMandadoText(item.name))
     );
@@ -667,15 +674,37 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       return;
     }
 
+    const previouslyBoughtIds = allMandado.filter((i) => i.bought).map((i) => i.id);
+    if (previouslyBoughtIds.length === 0) {
+      toast.info('Todos los productos ya están pendientes por comprar 🥗');
+      return;
+    }
+
     try {
-      const weeklyIds = rawQuincenalList.map((i) => i.id);
-      const { error } = await supabase.from('shopping_list').update({ bought: false }).in('id', weeklyIds);
+      const { error } = await supabase
+        .from('shopping_list')
+        .update({ bought: false })
+        .in('id', previouslyBoughtIds);
 
       if (error) throw error;
 
-      setItems(items.map((i) => (isMandadoItem(i) ? { ...i, bought: false } : i)));
+      setItems((prev) => prev.map((i) => (isMandadoItem(i) ? { ...i, bought: false } : i)));
       invalidateMandadoCaches();
-      toast.success('🥗 ¡Mandado desmarcado! Todos los productos están listos para la nueva semana.');
+      toast.undoable(`Mandado renovado (${previouslyBoughtIds.length} productos desmarcados)`, async () => {
+        try {
+          const { error: undoErr } = await supabase
+            .from('shopping_list')
+            .update({ bought: true })
+            .in('id', previouslyBoughtIds);
+          if (undoErr) throw undoErr;
+          const restoredSet = new Set(previouslyBoughtIds);
+          setItems((prev) => prev.map((i) => (restoredSet.has(i.id) ? { ...i, bought: true } : i)));
+          invalidateMandadoCaches();
+          toast.success('Estado anterior del mandado restaurado ↩️');
+        } catch (err: any) {
+          toast.error('Error al deshacer renovación: ' + err.message);
+        }
+      });
     } catch (err: any) {
       toast.error('Error al renovar mandado: ' + err.message);
     }

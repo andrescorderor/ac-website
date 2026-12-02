@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/ac-website-icon.svg" alt="Logo" width="100" />
   
-  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.6.0) 🔍✨
+  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.6.1) 🔍✨
   
   **Welcome to my personal ecosystem: a professional portfolio and a custom productivity hub.**  
   Built with UX/UI best practices, premium design, and a focus on mobile-first efficiency.
@@ -16,11 +16,14 @@
 
 ---
 
-## 🚀 Overview (Version 10.6.0)
+## 🚀 Overview (Version 10.6.1)
 
 This repository hosts a dual-purpose platform:
 1. **Professional Portfolio & Organic Acquisition Engine:** An interactive technical CV & automated B2B lead-generation hub featuring programmatic SEO service/location pages, technical guides, static HTML prerendering, interactive diagnostic/estimator/QA tools, a zero-cost guided scope assistant, and IndexNow auto-indexing.
-2. **Personal Panel PWA (v10.6.0):** An executive personal operating system featuring:
+2. **Personal Panel PWA (v10.6.1):** An executive personal operating system featuring:
+   * **Blindaje de Persistencia y Deduplicación en Escáner y Mandado (`MandadoScannerModal.tsx`, `MandadoModal.tsx` — `v10.6.1`):**
+     * **Sincronización Anti-Duplicados y Confirmación de Escritura:** Al completar o agregar productos desde foto/ticket, el escáner sincroniza todas las filas coincidentes por nombre normalizado, valida con `.select('id')` que Supabase confirmó el guardado, espera la recarga de `MandadoModal` antes de cerrar y prioriza registros por `updated_at` reciente para evitar que filas antiguas oculten compras recién registradas.
+     * **Protección `Deshacer` en Renovación Semanal:** El botón `Renovar` en `MandadoModal` ahora soporta `toast.undoable` para revertir con 1 toque si se pulsa por accidente.
    * **Optimización Móvil del Escáner de Tickets, Buscador Inteligente de Mandado y Módulo de Compras (`MandadoScannerModal.tsx`, `MandadoModal.tsx`, `CustomSelect.tsx`, `Compras.tsx`, `src/lib/mandadoSearch.ts` — `v10.6.0`):**
      * **Escáner de Tickets sin Filas Manuales & Estado Automático Real:** Se retira la captura manual del escáner móvil para enfocarlo 100% en visión por cámara/ticket; los productos detectados como `+ Nuevo` en tickets y compras ya inician automáticamente en `✓ Ya comprado` (registrando gastos en Finanzas sin edición manual fila por fila), e incluyen referencia visible `Ticket: <nombre detectado>` y suma total activa en vivo.
      * **Selector Buscable en Catálogo (`CustomSelect` + `mandadoSearch.ts`):** Búsqueda instantánea multi-palabra, insensible a acentos y con normalización de plurales en español (`crema cacahuate` → `Crema de cacahuate`, `limones` → `Limón`), mostrando estado (`Pendiente` / `Comprado`), tienda, último precio y stock actual dentro del selector del escáner y del buscador principal de Mandado.
@@ -256,9 +259,9 @@ The productivity hub is a mobile-optimized private dashboard with 12 specialized
 
 ---
 
-## ✨ Design System & Master UX Specs (v10.6.0)
+## ✨ Design System & Master UX Specs (v10.6.1)
 
-*   🏷️ **Automatic Commit-Based Versioning (`v10.6.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
+*   🏷️ **Automatic Commit-Based Versioning (`v10.6.1`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
 *   📌 **Sincronización Inteligente de Elementos Fijados:** Los elementos completados o eliminados (tareas terminadas, deudas liquidadas, compras realizadas o registros borrados) se purgan automáticamente de los elementos fijados tanto en Supabase como en la vista de inicio, y la navegación dirige con precisión a sus respectivos módulos sin forzar modales.
 *   📲 **Soporte Apple Web Push en Segundo Plano (iOS / Móvil):** Arquitectura VAPID con suscripción automática del dispositivo y despacho de notificaciones Push diarias a las 08:00 AM para tareas vencidas, riegos de plantas y eventos.
 *   🕒 **Historial de Compras por Producto de Mandado:** Registro y consulta de fechas históricas de compra por cada producto del mandado quincenal e insumos con acceso directo junto a las acciones de editar y eliminar.

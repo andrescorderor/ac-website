@@ -26,7 +26,7 @@ import {
 interface MandadoScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onApplied?: () => void;
+  onApplied?: () => void | Promise<void>;
 }
 
 interface CatalogMandadoItem {
@@ -39,6 +39,8 @@ interface CatalogMandadoItem {
   bought: boolean;
   quantity?: string | null;
   purchase_history?: string[] | null;
+  updated_at?: string | null;
+  created_at?: string | null;
 }
 
 type DraftAction = 'complete' | 'add';
@@ -275,6 +277,7 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [catalog, setCatalog] = useState<CatalogMandadoItem[]>([]);
+  const [rawMandadoItems, setRawMandadoItems] = useState<CatalogMandadoItem[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -314,10 +317,16 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
         if (!active) return;
         const raw = (data || []) as CatalogMandadoItem[];
         const onlyMandado = raw.filter(isMandadoItem);
-        const deduped = onlyMandado.filter(
+        const sortedRecent = [...onlyMandado].sort((a, b) => {
+          const ta = new Date(a.updated_at || a.created_at || 0).getTime();
+          const tb = new Date(b.updated_at || b.created_at || 0).getTime();
+          return tb - ta;
+        });
+        const deduped = sortedRecent.filter(
           (item, index, self) =>
             index === self.findIndex((t) => normalizeMandadoText(t.name) === normalizeMandadoText(item.name))
         );
+        setRawMandadoItems(onlyMandado);
         setCatalog(deduped);
         setLoadingCatalog(false);
       });
@@ -470,6 +479,7 @@ Devuelve ÚNICAMENTE un JSON válido (sin markdown ni texto adicional) con esta 
 }
 
 Reglas:
+- Si la imagen muestra PRODUCTOS FÍSICOS (ej. un envase de leche, comida sobre la mesa/alacena/refri) usa SIEMPRE sourceType="productos". Si es un recibo/nota de tienda usa sourceType="ticket". Usa sourceType="lista" ÚNICAMENTE si es texto o notas escritas de cosas por comprar.
 - Si la imagen es un TICKET o PRODUCTOS ya comprados y un producto coincide claramente con uno del catálogo, usa action="complete" y coloca su matchedId exacto. Si NO existe en el catálogo, sugiere action="add" y matchedId=null.
 - Si la imagen es una LISTA escrita de cosas por comprar, sugiere action="add" para productos nuevos (o si ya está en catálogo y sigue pendiente, matchedId=id).
 - Convierte abreviaturas de tickets (ej. "PECHUGA PLLO 1KG" -> "Pechuga de pollo").
@@ -704,7 +714,22 @@ Reglas:
             purchase_history: updatedHistory,
           };
 
-          let { error } = await supabase.from('shopping_list').update(updatePayload).eq('id', existing.id);
+          // Sincronizar todas las filas que compartan exactamente el mismo nombre normalizado para evitar duplicados ocultos
+          const normExistingName = normalizeMandadoText(existing.name);
+          const targetIds = Array.from(
+            new Set([
+              existing.id,
+              ...rawMandadoItems
+                .filter((m) => normalizeMandadoText(m.name) === normExistingName)
+                .map((m) => m.id),
+            ])
+          );
+
+          let { data: updatedRows, error } = await supabase
+            .from('shopping_list')
+            .update(updatePayload)
+            .in('id', targetIds)
+            .select('id');
           if (
             error &&
             (error.message?.includes('quantity') ||
@@ -714,10 +739,18 @@ Reglas:
             delete updatePayload.quantity;
             delete updatePayload.purchase_history;
             delete updatePayload.updated_at;
-            const retry = await supabase.from('shopping_list').update(updatePayload).eq('id', existing.id);
+            const retry = await supabase
+              .from('shopping_list')
+              .update(updatePayload)
+              .in('id', targetIds)
+              .select('id');
+            updatedRows = retry.data;
             error = retry.error;
           }
           if (error) throw error;
+          if (!updatedRows || updatedRows.length === 0) {
+            throw new Error(`No se pudo confirmar la actualización de "${existing.name}" en Supabase.`);
+          }
           completedCount++;
 
           if (recordInFinances && finalPrice > 0) {
@@ -739,44 +772,100 @@ Reglas:
           }
         } else if (row.action === 'add' && row.name.trim()) {
           const cleanName = row.name.trim();
+          const normCleanName = normalizeMandadoText(cleanName);
           const storeToUse = detectedStore.trim();
           const qty = sanitizePurchaseQuantity(row.quantity);
           const boughtNow = row.initialStatus === 'bought';
           const finalPrice = validPrice;
 
-          const insertPayload: Record<string, any> = {
-            user_id: user.id,
-            name: cleanName,
-            location: buildMandadoLocation(row.category, row.frequency, qty, storeToUse),
-            price: finalPrice,
-            quantity: qty || null,
-            priority: 'Media',
-            type: row.frequency,
-            category: row.category,
-            bought: boughtNow,
-            updated_at: nowIso,
-            ...(boughtNow ? { purchase_history: [nowIso] } : {}),
-          };
+          // Si ya existe un artículo con el mismo nombre exacto, actualizarlo en vez de crear un duplicado oculto
+          const duplicateIds = rawMandadoItems
+            .filter((m) => normalizeMandadoText(m.name) === normCleanName)
+            .map((m) => m.id);
 
-          let { error } = await supabase.from('shopping_list').insert([insertPayload]);
-          if (
-            error &&
-            (error.message?.includes('quantity') ||
-              error.message?.includes('type') ||
-              error.message?.includes('category') ||
-              error.message?.includes('updated_at') ||
-              error.message?.includes('purchase_history'))
-          ) {
-            delete insertPayload.quantity;
-            delete insertPayload.type;
-            delete insertPayload.category;
-            delete insertPayload.updated_at;
-            delete insertPayload.purchase_history;
-            const retry = await supabase.from('shopping_list').insert([insertPayload]);
-            error = retry.error;
+          if (duplicateIds.length > 0) {
+            const existingDup = rawMandadoItems.find((m) => m.id === duplicateIds[0]);
+            const prevHistory = Array.isArray(existingDup?.purchase_history) ? existingDup.purchase_history : [];
+            const updateExistingPayload: Record<string, any> = {
+              location: buildMandadoLocation(row.category, row.frequency, qty, storeToUse),
+              price: finalPrice ?? existingDup?.price ?? null,
+              quantity: qty || null,
+              type: row.frequency,
+              category: row.category,
+              bought: boughtNow,
+              updated_at: nowIso,
+              ...(boughtNow ? { purchase_history: [nowIso, ...prevHistory.filter((ts) => ts !== nowIso)] } : {}),
+            };
+
+            let { error } = await supabase
+              .from('shopping_list')
+              .update(updateExistingPayload)
+              .in('id', duplicateIds)
+              .select('id');
+            if (
+              error &&
+              (error.message?.includes('quantity') ||
+                error.message?.includes('type') ||
+                error.message?.includes('category') ||
+                error.message?.includes('updated_at') ||
+                error.message?.includes('purchase_history'))
+            ) {
+              delete updateExistingPayload.quantity;
+              delete updateExistingPayload.type;
+              delete updateExistingPayload.category;
+              delete updateExistingPayload.updated_at;
+              delete updateExistingPayload.purchase_history;
+              const retry = await supabase
+                .from('shopping_list')
+                .update(updateExistingPayload)
+                .in('id', duplicateIds)
+                .select('id');
+              error = retry.error;
+            }
+            if (error) throw error;
+            completedCount++;
+          } else {
+            const insertPayload: Record<string, any> = {
+              user_id: user.id,
+              name: cleanName,
+              location: buildMandadoLocation(row.category, row.frequency, qty, storeToUse),
+              price: finalPrice,
+              quantity: qty || null,
+              priority: 'Media',
+              type: row.frequency,
+              category: row.category,
+              bought: boughtNow,
+              updated_at: nowIso,
+              ...(boughtNow ? { purchase_history: [nowIso] } : {}),
+            };
+
+            let { data: insertedRows, error } = await supabase
+              .from('shopping_list')
+              .insert([insertPayload])
+              .select('id');
+            if (
+              error &&
+              (error.message?.includes('quantity') ||
+                error.message?.includes('type') ||
+                error.message?.includes('category') ||
+                error.message?.includes('updated_at') ||
+                error.message?.includes('purchase_history'))
+            ) {
+              delete insertPayload.quantity;
+              delete insertPayload.type;
+              delete insertPayload.category;
+              delete insertPayload.updated_at;
+              delete insertPayload.purchase_history;
+              const retry = await supabase.from('shopping_list').insert([insertPayload]).select('id');
+              insertedRows = retry.data;
+              error = retry.error;
+            }
+            if (error) throw error;
+            if (!insertedRows || insertedRows.length === 0) {
+              throw new Error(`No se pudo confirmar el registro de "${cleanName}" en Supabase.`);
+            }
+            addedCount++;
           }
-          if (error) throw error;
-          addedCount++;
 
           if (boughtNow && recordInFinances && finalPrice && finalPrice > 0) {
             const qtySuffix = qty ? ` (${qty})` : '';
@@ -812,7 +901,7 @@ Reglas:
       if (recordedExpenses > 0) parts.push(`${recordedExpenses} gasto${recordedExpenses !== 1 ? 's' : ''} en Finanzas`);
       toast.success(`Mandado actualizado: ${parts.join(' · ')} ✨`);
 
-      onApplied?.();
+      await onApplied?.();
       resetAndClose();
     } catch (err: any) {
       toast.error('Error al aplicar cambios: ' + (err?.message || 'Intenta nuevamente'));
