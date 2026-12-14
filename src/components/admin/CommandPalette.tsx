@@ -1,11 +1,27 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
-import { fetchWithCache, invalidateCache } from '@/lib/cache';
+import { fetchWithCache } from '@/lib/cache';
 import { motion, AnimatePresence } from 'framer-motion';
 import { togglePinItem, isItemPinned } from '@/lib/pinned';
-import { parseTaskMeta, serializeDescriptionWithMeta } from '@/lib/taskMeta';
+import { parseTaskMeta } from '@/lib/taskMeta';
 import { loadSystemData } from '@/lib/systemStore';
+import {
+  AI_ACTION_META,
+  AI_VOICE_SYSTEM_INSTRUCTIONS,
+  AiActionPayload,
+  buildTemporalPromptHeader,
+  ExecutedActionReceipt,
+  executeAiAction,
+  parseAiActionsFromResponse,
+  undoExecutedAiAction,
+} from '@/lib/aiActions';
+import {
+  ActiveVoiceSession,
+  speakAssistantReply,
+  startVoiceCapture,
+  stopAssistantSpeech,
+} from '@/lib/voiceInput';
 import {
   CHECKLIST_PROGRESS_STORE_KEY,
   ChecklistProgressMap,
@@ -48,16 +64,21 @@ import {
   HiOutlineTrash,
   HiOutlineExternalLink,
   HiOutlineDatabase,
+  HiOutlineMicrophone,
+  HiOutlineStop,
+  HiOutlineVolumeUp,
+  HiOutlineVolumeOff,
+  HiOutlineReply,
 } from 'react-icons/hi';
 import { FaDumbbell } from 'react-icons/fa';
 import { useToast } from '@/components/common/ToastContext';
 
 type ResultType = 'note' | 'task' | 'debt' | 'vault' | 'shopping' | 'reminder' | 'project' | 'checklist' | 'recipe' | 'finance' | 'plant' | 'bookmark' | 'workout' | 'backup';
 
-type AiActionPayload = {
-  type: 'create_task' | 'create_expense' | 'create_mandado' | 'create_note';
-  summary: string;
-  payload: Record<string, any>;
+type ChatActionEntry = {
+  action: AiActionPayload;
+  status: 'pending' | 'executing' | 'executed' | 'undone';
+  receipt?: ExecutedActionReceipt;
 };
 
 type SearchResult = {
@@ -75,13 +96,16 @@ type SearchResult = {
 type ChatMessage = {
   role: 'user' | 'assistant';
   content: string;
-  action?: AiActionPayload;
-  actionExecuted?: boolean;
+  viaVoice?: boolean;
+  actions?: ChatActionEntry[];
 };
 
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
+  initialMode?: 'search' | 'ai';
+  autoStartVoice?: boolean;
+  onAutoVoiceConsumed?: () => void;
 }
 
 const TYPE_META: Record<ResultType, { label: string; icon: React.ElementType; color: string }> = {
@@ -227,14 +251,39 @@ function writeStoredGeminiKey(key: string): void {
   }
 }
 
-export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
-  const [mode, setMode] = useState<'search' | 'ai'>('search');
+function readBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeBoolPref(key: string, val: boolean): void {
+  try {
+    localStorage.setItem(key, val ? '1' : '0');
+  } catch {
+    // Ignore private mode restrictions
+  }
+}
+
+export default function CommandPalette({
+  isOpen,
+  onClose,
+  initialMode = 'search',
+  autoStartVoice = false,
+  onAutoVoiceConsumed,
+}: CommandPaletteProps) {
+  const [mode, setMode] = useState<'search' | 'ai'>(initialMode);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
 
-  // AI Assistant State
+  // AI & Voice Assistant State
   const [apiKey, setApiKey] = useState<string>(() => {
     return import.meta.env.VITE_GEMINI_API_KEY || readStoredGeminiKey();
   });
@@ -244,22 +293,61 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   const [aiChat, setAiChat] = useState<ChatMessage[]>([]);
   const [aiThinking, setAiThinking] = useState(false);
 
+  const [autoSaveVoice, setAutoSaveVoice] = useState<boolean>(() =>
+    readBoolPref('ac_ai_autosave_voice_v1', true)
+  );
+  const [speakReplies, setSpeakReplies] = useState<boolean>(() =>
+    readBoolPref('ac_ai_speak_reply_v1', false)
+  );
+
+  // Live Voice Dictation State
+  const [isListening, setIsListening] = useState(false);
+  const [voiceEngineMode, setVoiceEngineMode] = useState<'speech_api' | 'audio_recorder'>('speech_api');
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const [listeningSec, setListeningSec] = useState(0);
+
+  const voiceSessionRef = useRef<ActiveVoiceSession | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const aiInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  // Focus input and reset search on open
+  // Focus input, sync mode, and clean up voice when modal opens or closes
   useEffect(() => {
     if (isOpen) {
+      setMode(initialMode);
       setQuery('');
       setResults([]);
       setActiveIndex(-1);
-      setTimeout(() => inputRef.current?.focus(), 80);
-      searchAll('');
+      if (initialMode === 'search') {
+        setTimeout(() => inputRef.current?.focus(), 80);
+        searchAll('');
+      } else if (!autoStartVoice) {
+        setTimeout(() => aiInputRef.current?.focus(), 80);
+      }
+    } else {
+      voiceSessionRef.current?.cancel();
+      voiceSessionRef.current = null;
+      setIsListening(false);
+      setLiveTranscript('');
+      setListeningSec(0);
+      stopAssistantSpeech();
     }
-  }, [isOpen]);
+  }, [isOpen, initialMode]);
+
+  // Listening timer counter
+  useEffect(() => {
+    if (!isListening) {
+      setListeningSec(0);
+      return undefined;
+    }
+    const interval = window.setInterval(() => {
+      setListeningSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [isListening]);
 
   // Debounced search
   useEffect(() => {
@@ -593,25 +681,132 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     return import.meta.env.VITE_GEMINI_API_KEY || apiKey || readStoredGeminiKey();
   };
 
-  const handleAskAI = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const promptText = aiPrompt.trim();
-    if (!promptText || aiThinking) return;
+  const toggleAutoSaveVoice = () => {
+    setAutoSaveVoice((prev) => {
+      const next = !prev;
+      writeBoolPref('ac_ai_autosave_voice_v1', next);
+      return next;
+    });
+  };
+
+  const toggleSpeakReplies = () => {
+    setSpeakReplies((prev) => {
+      const next = !prev;
+      writeBoolPref('ac_ai_speak_reply_v1', next);
+      if (!next) stopAssistantSpeech();
+      return next;
+    });
+  };
+
+  const executeSingleEntry = async (msgIndex: number, actionIndex: number, action: AiActionPayload) => {
+    setAiChat((prev) =>
+      prev.map((m, mIdx) => {
+        if (mIdx !== msgIndex || !m.actions) return m;
+        return {
+          ...m,
+          actions: m.actions.map((entry, aIdx) =>
+            aIdx === actionIndex ? { ...entry, status: 'executing' } : entry
+          ),
+        };
+      })
+    );
+
+    try {
+      const receipt = await executeAiAction(action);
+      setAiChat((prev) =>
+        prev.map((m, mIdx) => {
+          if (mIdx !== msgIndex || !m.actions) return m;
+          return {
+            ...m,
+            actions: m.actions.map((entry, aIdx) =>
+              aIdx === actionIndex ? { ...entry, status: 'executed', receipt } : entry
+            ),
+          };
+        })
+      );
+      toast.undoable(`Registrado en ${receipt.moduleLabel}: ${action.summary}`, async () => {
+        await handleUndoEntry(msgIndex, actionIndex, receipt, true);
+      });
+    } catch (err: any) {
+      setAiChat((prev) =>
+        prev.map((m, mIdx) => {
+          if (mIdx !== msgIndex || !m.actions) return m;
+          return {
+            ...m,
+            actions: m.actions.map((entry, aIdx) =>
+              aIdx === actionIndex ? { ...entry, status: 'pending' } : entry
+            ),
+          };
+        })
+      );
+      toast.error('Error al registrar: ' + (err?.message || 'Intenta nuevamente'));
+    }
+  };
+
+  const handleUndoEntry = async (
+    msgIndex: number,
+    actionIndex: number,
+    receipt?: ExecutedActionReceipt,
+    silentToast = false
+  ) => {
+    if (!receipt) return;
+    try {
+      await undoExecutedAiAction(receipt);
+      setAiChat((prev) =>
+        prev.map((m, mIdx) => {
+          if (mIdx !== msgIndex || !m.actions) return m;
+          return {
+            ...m,
+            actions: m.actions.map((entry, aIdx) =>
+              aIdx === actionIndex ? { ...entry, status: 'undone', receipt: undefined } : entry
+            ),
+          };
+        })
+      );
+      if (!silentToast) {
+        toast.info('Registro deshecho correctamente ↩️');
+      }
+    } catch (err: any) {
+      toast.error('No se pudo deshacer: ' + (err?.message || 'Error'));
+    }
+  };
+
+  const handleConfirmAllPending = async (msgIndex: number, entries: ChatActionEntry[]) => {
+    for (let idx = 0; idx < entries.length; idx++) {
+      if (entries[idx].status === 'pending' || entries[idx].status === 'undone') {
+        await executeSingleEntry(msgIndex, idx, entries[idx].action);
+      }
+    }
+  };
+
+  const submitToAssistant = async (input: {
+    text?: string;
+    fromVoice?: boolean;
+    audio?: { base64: string; mimeType: string; durationSec: number };
+  }) => {
+    const promptText = (input.text || '').trim();
+    if ((!promptText && !input.audio) || aiThinking) return;
 
     const currentKey = getActiveApiKey();
-
     if (!currentKey) {
       setShowKeyConfig(true);
+      toast.info('Configura tu llave gratuita de Gemini API para usar el Asistente por Voz.');
       return;
     }
 
-    const newChat: ChatMessage[] = [...aiChat, { role: 'user', content: promptText }];
-    setAiChat(newChat);
-    setAiPrompt('');
+    const userDisplayContent = input.audio
+      ? `🎙️ Nota de voz dictada (${input.audio.durationSec}s)`
+      : promptText;
+
+    const baseChat: ChatMessage[] = [
+      ...aiChat,
+      { role: 'user', content: userDisplayContent, viaVoice: Boolean(input.fromVoice || input.audio) },
+    ];
+    setAiChat(baseChat);
+    if (!input.audio) setAiPrompt('');
     setAiThinking(true);
 
     try {
-      // Fetch database snapshot for context (vault secret content is never requested or transmitted)
       const currentMonthYear = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
       const aiContextData = await fetchWithCache('ai_db_snapshot_v8', async () => {
         const [exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal] = await Promise.all([
@@ -652,50 +847,27 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       }).filter(Boolean);
 
       const salaryAmount = sal.data?.[0]?.amount || 0;
-
-      // Desglose de deudas: Lo que me deben (Cobrar) vs Lo que yo debo (Pagar)
       const debtsRaw = dbt.data || [];
       const receivablesList = debtsRaw.filter((d: any) => d.type !== 'payable' && !(d.concept && d.concept.startsWith('[Yo Debo]')));
       const payablesList = debtsRaw.filter((d: any) => d.type === 'payable' || (d.concept && d.concept.startsWith('[Yo Debo]')));
-      
       const pendingReceivablesTotal = receivablesList.filter((d: any) => !d.settled).reduce((acc: number, curr: any) => acc + (Number(curr.amount) || 0), 0);
       const pendingPayablesTotal = payablesList.filter((d: any) => !d.settled).reduce((acc: number, curr: any) => acc + (Number(curr.amount) || 0), 0);
       const netDebtsBalance = pendingReceivablesTotal - pendingPayablesTotal;
 
       const formattedContext = `
+${buildTemporalPromptHeader()}
+
 💵 SALARIO CONFIGURADO:
 - Salario Mensual: $${salaryAmount}
 - Salario Quincenal: $${salaryAmount / 2}
 
-📌 TAREAS:
+📌 TAREAS / PENDIENTES:
 ${tsk.data?.map(t => {
   const m = parseTaskMeta(t);
   return `- [${t.completed ? 'Completada' : m.status}] (Área: ${m.area} · Prioridad: ${m.priority}${m.tags.length ? ` · Etiquetas: ${m.tags.join(', ')}` : ''}) ${t.title}${t.due_date ? ` (Vence: ${t.due_date})` : ''}${m.cleanDescription ? ` — Notas: ${m.cleanDescription.slice(0, 80)}` : ''}`;
 }).join('\n') || 'Ninguna'}
 
-💰 CUENTAS QUE ME DEBEN (POR COBRAR):
-- Total pendiente a mi favor: $${pendingReceivablesTotal}
-${receivablesList.map((d: any) => `- [${d.settled ? 'Cobrada' : 'Pendiente'}] ${d.debtor_name}: $${d.amount}${d.concept ? ` (${d.concept.replace(/^\[(Yo Debo|Me Deben)\]\s*/i, '')})` : ''}`).join('\n') || 'Ninguna'}
-
-💳 DEUDAS QUE YO DEBO (POR PAGAR):
-- Total pendiente que debo pagar: $${pendingPayablesTotal}
-${payablesList.map((d: any) => `- [${d.settled ? 'Pagada' : 'Pendiente'}] A: ${d.debtor_name}: $${d.amount}${d.concept ? ` (${d.concept.replace(/^\[(Yo Debo|Me Deben)\]\s*/i, '')})` : ''}`).join('\n') || 'Ninguna'}
-
-⚖️ BALANCE NETO DEUDAS: ${netDebtsBalance >= 0 ? `+$${netDebtsBalance} (a favor)` : `-$${Math.abs(netDebtsBalance)} (en contra)`}
-
-📊 GASTOS RECIENTES:
-${exp.data?.map(e => `- $${e.amount} [${e.category}] ${e.concept || ''} (${(e as any).date || (e.created_at ? e.created_at.split('T')[0] : 'Base')})`).join('\n') || 'Ninguno'}
-
-🍽️ RECETAS GUARDADAS:
-${rec.data?.map(r => `- ${r.name} [Categoría: ${r.category}]${r.ingredients ? ` (Ingredientes: ${r.ingredients.map((i: any) => i.name).join(', ')})` : ''}`).join('\n') || 'Ninguna'}
-
-🥗 DIETA DIARIA / SEMANAL CONFIGURADA:
-${formattedDietLines.length > 0 ? formattedDietLines.join('\n') : 'Sin platillos asignados aún'}
-
-🎨 PROYECTOS CREATIVOS:
-${prj.data?.map(p => `- ${p.name} [Categoría: ${p.category}, Estado: ${p.status}]${p.description ? `: ${p.description}` : ''}`).join('\n') || 'Ninguno'}
-
-🔔 RECORDATORIOS:
+🔔 CALENDARIO & RECORDATORIOS:
 ${rem.data?.map((r: any) => {
   const anchorStr = extractReminderAnchorDate(r);
   const rMeta = parseReminderMeta(r);
@@ -705,13 +877,18 @@ ${rem.data?.map((r: any) => {
   return `- ${r.title} [${rMeta.category} · ${recSummary}] Próxima fecha: ${nextStr}${r.time ? ` ${r.time}` : ''}${rMeta.cleanNotes ? ` — ${rMeta.cleanNotes.slice(0, 70)}` : ''}`;
 }).join('\n') || 'Ninguno'}
 
-🔒 BÓVEDA (TÍTULOS):
-${vlt.data?.map(v => `- ${v.title} [${v.category || 'General'}]`).join('\n') || 'Ninguno'}
+💰 CUENTAS QUE ME DEBEN (POR COBRAR): $${pendingReceivablesTotal}
+${receivablesList.map((d: any) => `- [${d.settled ? 'Cobrada' : 'Pendiente'}] ${d.debtor_name}: $${d.amount}${d.concept ? ` (${d.concept.replace(/^\[(Yo Debo|Me Deben)\]\s*/i, '')})` : ''}`).join('\n') || 'Ninguna'}
 
-📝 NOTAS IMPORTANTES:
-${nts.data?.filter(n => !n.category?.startsWith('Fitness_Routine_Data:') && !n.category?.startsWith('System_Store:')).map(n => `- ${n.title} [${n.category}]: ${n.content?.slice(0, 100) || ''}`).join('\n') || 'Ninguna'}
+💳 DEUDAS QUE YO DEBO (POR PAGAR): $${pendingPayablesTotal}
+${payablesList.map((d: any) => `- [${d.settled ? 'Pagada' : 'Pendiente'}] A: ${d.debtor_name}: $${d.amount}${d.concept ? ` (${d.concept.replace(/^\[(Yo Debo|Me Deben)\]\s*/i, '')})` : ''}`).join('\n') || 'Ninguna'}
 
-🛒 LISTA DE COMPRAS:
+⚖️ BALANCE NETO DEUDAS: ${netDebtsBalance >= 0 ? `+$${netDebtsBalance} (a favor)` : `-$${Math.abs(netDebtsBalance)} (en contra)`}
+
+📊 GASTOS RECIENTES:
+${exp.data?.map(e => `- $${e.amount} [${e.category}] ${e.concept || ''} (${(e as any).date || (e.created_at ? e.created_at.split('T')[0] : 'Base')})`).join('\n') || 'Ninguno'}
+
+🛒 MANDADO Y LISTA DE COMPRAS:
 ${shp.data?.map(s => `- [${s.bought ? 'Comprado' : 'Por comprar'}] ${s.name}${s.location ? ` @ ${s.location}` : ''}`).join('\n') || 'Ninguno'}
 
 📋 CHECKLIST MENSUAL (${currentMonthYear}):
@@ -722,25 +899,55 @@ ${chk.data?.map((c: any) => {
   return `- [${doneCount >= target ? 'Completado' : 'En progreso'}] ${c.title} (${doneCount}/${target} repeticiones este mes)`;
 }).join('\n') || 'Ninguno'}
 
-🪴 MIS PLANTAS:
-${plt.data?.map(p => `- ${p.nickname} (${p.species}) en ${p.location || 'Sin ubicación'}. Riego: cada ${p.watering_frequency_days} días. Último riego: ${p.last_watered_at || 'Sin fecha'}`).join('\n') || 'Ninguno'}
+🍽️ RECETAS & DIETA:
+${rec.data?.map(r => `- ${r.name} [${r.category}]${r.ingredients ? ` (${r.ingredients.map((i: any) => i.name).join(', ')})` : ''}`).join('\n') || 'Ninguna'}
+${formattedDietLines.length > 0 ? `Dieta configurada:\n${formattedDietLines.join('\n')}` : ''}
 
-🏋️ RUTINAS DE ENTRENAMIENTO & GYM:
-${nts.data?.filter(n => n.category?.startsWith('Fitness_Routine_Data:')).map(w => `- ${w.title}: ${w.content}`).join('\n') || 'Ninguna'}
+🪴 PLANTAS:
+${plt.data?.map(p => `- ${p.nickname} (${p.species}) · riego cada ${p.watering_frequency_days}d · último: ${p.last_watered_at || 'Sin fecha'}`).join('\n') || 'Ninguna'}
 
-🔗 ENLACES / MARCADORES:
-${bkm.data?.map(b => `- ${b.title} [Categoría: ${b.category || 'General'}]: ${b.url}`).join('\n') || 'Ninguno'}
+📝 NOTAS:
+${nts.data?.filter(n => !n.category?.startsWith('Fitness_Routine_Data:') && !n.category?.startsWith('System_Store:')).map(n => `- ${n.title} [${n.category}]: ${n.content?.slice(0, 90) || ''}`).join('\n') || 'Ninguna'}
 
-💾 MÓDULO DE RESPALDO Y RECUPERACIÓN:
-- El panel cuenta con un módulo dedicado en /admin/panel/respaldo que cubre las 15 tablas completas de la base de datos (con exportación JSON/CSV y motor de restauración / importación).
+🎨 PROYECTOS:
+${prj.data?.map(p => `- ${p.name} [${p.category}, ${p.status}]`).join('\n') || 'Ninguno'}
+
+🔒 BÓVEDA (TÍTULOS):
+${vlt.data?.map(v => `- ${v.title} [${v.category || 'General'}]`).join('\n') || 'Ninguno'}
+
+🔗 ENLACES:
+${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
 `.trim();
 
-      const userPromptBody = `DATOS ACTUALES DEL PANEL:\n${formattedContext}\n\nPREGUNTA DE ANDRÉS: "${promptText}"`;
+      const recentHistory = aiChat
+        .slice(-4)
+        .map((m) => `${m.role === 'user' ? 'Andrés' : 'Asistente'}: ${m.content.slice(0, 260)}`)
+        .join('\n');
+
+      const requestParts: any[] = [];
+      if (input.audio) {
+        requestParts.push({
+          text: `DATOS ACTUALES DEL PANEL:\n${formattedContext}\n\n${
+            recentHistory ? `HISTORIAL RECIENTE:\n${recentHistory}\n\n` : ''
+          }INSTRUCCIÓN: Escucha el siguiente comando de voz de Andrés, atiende su solicitud o registra los pendientes, fechas en calendario, gastos, mandado, deudas o notas que mencione.`,
+        });
+        requestParts.push({
+          inline_data: {
+            mime_type: input.audio.mimeType,
+            data: input.audio.base64,
+          },
+        });
+      } else {
+        requestParts.push({
+          text: `DATOS ACTUALES DEL PANEL:\n${formattedContext}\n\n${
+            recentHistory ? `HISTORIAL RECIENTE:\n${recentHistory}\n\n` : ''
+          }SOLICITUD DE ANDRÉS: "${promptText}"`,
+        });
+      }
 
       let answer = '';
       let lastError = '';
 
-      // Dynamic Discovery via ListModels API
       let discoveredModels: string[] = [];
       try {
         const listRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
@@ -757,37 +964,24 @@ ${bkm.data?.map(b => `- ${b.title} [Categoría: ${b.category || 'General'}]: ${b
                 name.startsWith('gemini-') && !excluded.some((kw) => name.toLowerCase().includes(kw))
             );
         }
-      } catch (e) {
-        // Fallback
+      } catch {
+        // Fallback static list
       }
 
-      const fallbackList = [
-        'gemini-2.5-flash',
-        'gemini-2.5-flash-lite',
-        'gemini-2.0-flash',
-      ];
-
-      const candidateModels = Array.from(new Set([...fallbackList.filter((m) => discoveredModels.length === 0 || discoveredModels.includes(m)), ...discoveredModels, ...fallbackList]));
+      const fallbackList = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+      const candidateModels = Array.from(
+        new Set([
+          ...fallbackList.filter((m) => discoveredModels.length === 0 || discoveredModels.includes(m)),
+          ...discoveredModels,
+          ...fallbackList,
+        ])
+      );
 
       const requestPayload = {
         system_instruction: {
-          parts: [{
-            text: `Eres el Asistente Privado de Andrés en su panel personal.
-REGLAS OBLIGATORIAS:
-1. Responde DIRECTAMENTE a Andrés en español con un tono humano, atento, útil y profesional.
-2. NUNCA escribas tu proceso de pensamiento, planeación, "thinking", razonamiento ni análisis interno en inglés ni en español.
-3. NO incluyas encabezados como "User:", "Context:", "Role:", "Input Data:", "Drafting the response:", etc.
-4. Responde con un formato limpio y estructurado usando viñetas o números cuando des listas.
-5. Si Andrés te pide crear, agregar o registrar una tarea, gasto, producto de mandado o nota, confirma brevemente los detalles y al FINAL de tu respuesta añade exactamente una línea con:
-:::ACTION{"type":"create_task"|"create_expense"|"create_mandado"|"create_note","summary":"Resumen corto legible","payload":{...}}:::
-Campos por tipo:
-- create_task: { "title": "...", "area": "Personal|Trabajo|Social|...", "priority": "Urgente|Alta|Media|Baja", "tags": ["..."], "due_date": "YYYY-MM-DD" o "" }
-- create_expense: { "concept": "...", "amount": 0, "category": "comida|insumos|servicios", "date": "YYYY-MM-DD" }
-- create_mandado: { "name": "...", "price": 0, "quantity": "1 pza", "location": "" }
-- create_note: { "title": "...", "category": "General", "content": "..." }`
-          }]
+          parts: [{ text: AI_VOICE_SYSTEM_INSTRUCTIONS }],
         },
-        contents: [{ parts: [{ text: userPromptBody }] }]
+        contents: [{ parts: requestParts }],
       };
 
       for (const modelName of candidateModels) {
@@ -831,136 +1025,183 @@ Campos por tipo:
         throw new Error(lastError || 'No se pudo obtener respuesta de la API.');
       }
 
-      // Sanitize any residual thinking/scratchpad text just in case
-      let cleanAnswer = answer;
-      if (cleanAnswer.includes('Drafting the response:') || cleanAnswer.includes('Drafting response:')) {
-        cleanAnswer = cleanAnswer.split(/Drafting (?:the )?response:/i).pop() || cleanAnswer;
+      let sanitized = answer;
+      if (sanitized.includes('Drafting the response:') || sanitized.includes('Drafting response:')) {
+        sanitized = sanitized.split(/Drafting (?:the )?response:/i).pop() || sanitized;
       }
-      cleanAnswer = cleanAnswer
+      sanitized = sanitized
         .split('\n')
-        .filter(line => !/^\s*\*\s*(User|Context|Role|Input Data|User Question|I need to|Specifically|Constraint Check):/i.test(line))
+        .filter((line) => !/^\s*\*\s*(User|Context|Role|Input Data|User Question|I need to|Specifically|Constraint Check):/i.test(line))
         .join('\n')
         .trim();
 
-      // Parse optional :::ACTION{...}::: block
-      let parsedAction: AiActionPayload | undefined;
-      const actionMatch = cleanAnswer.match(/:::ACTION(\{[\s\S]*?\}):::/);
-      if (actionMatch) {
-        try {
-          parsedAction = JSON.parse(actionMatch[1]) as AiActionPayload;
-          cleanAnswer = cleanAnswer.replace(actionMatch[0], '').trim();
-        } catch {
-          // Ignore malformed JSON action block
-        }
+      const { cleanText, actions: parsedActions } = parseAiActionsFromResponse(sanitized);
+
+      const shouldAutoExecute = autoSaveVoice && parsedActions.length > 0;
+      const initialEntries: ChatActionEntry[] = parsedActions.map((act) => ({
+        action: act,
+        status: shouldAutoExecute ? 'executing' : 'pending',
+      }));
+
+      const assistantMsgIndex = baseChat.length;
+      setAiChat([
+        ...baseChat,
+        {
+          role: 'assistant',
+          content: cleanText || 'Listo, procesé tu solicitud.',
+          actions: initialEntries.length > 0 ? initialEntries : undefined,
+        },
+      ]);
+
+      if (speakReplies && cleanText) {
+        speakAssistantReply(cleanText);
       }
 
-      setAiChat([...newChat, { role: 'assistant', content: cleanAnswer, action: parsedAction }]);
+      if (shouldAutoExecute) {
+        const executedReceipts: { idx: number; receipt: ExecutedActionReceipt; summary: string }[] = [];
+        for (let idx = 0; idx < parsedActions.length; idx++) {
+          try {
+            const receipt = await executeAiAction(parsedActions[idx]);
+            executedReceipts.push({ idx, receipt, summary: parsedActions[idx].summary });
+            setAiChat((prev) =>
+              prev.map((m, mIdx) => {
+                if (mIdx !== assistantMsgIndex || !m.actions) return m;
+                return {
+                  ...m,
+                  actions: m.actions.map((entry, aIdx) =>
+                    aIdx === idx ? { ...entry, status: 'executed', receipt } : entry
+                  ),
+                };
+              })
+            );
+          } catch (execErr: any) {
+            setAiChat((prev) =>
+              prev.map((m, mIdx) => {
+                if (mIdx !== assistantMsgIndex || !m.actions) return m;
+                return {
+                  ...m,
+                  actions: m.actions.map((entry, aIdx) =>
+                    aIdx === idx ? { ...entry, status: 'pending' } : entry
+                  ),
+                };
+              })
+            );
+            toast.error(`Error al guardar "${parsedActions[idx].summary}": ${execErr?.message || 'Error'}`);
+          }
+        }
+
+        if (executedReceipts.length > 0) {
+          const toastLabel =
+            executedReceipts.length === 1
+              ? `Guardado en ${executedReceipts[0].receipt.moduleLabel}: ${executedReceipts[0].summary}`
+              : `${executedReceipts.length} registros guardados automáticamente`;
+          toast.undoable(toastLabel, async () => {
+            for (const item of executedReceipts) {
+              await handleUndoEntry(assistantMsgIndex, item.idx, item.receipt, true);
+            }
+            toast.info('Registros deshechos ↩️');
+          });
+        }
+      }
     } catch (err: any) {
       toast.error('Error al consultar IA: ' + err.message);
-      setAiChat([...newChat, { role: 'assistant', content: '❌ Ocurrió un error al consultar la API de Gemini: ' + err.message }]);
+      setAiChat([
+        ...baseChat,
+        { role: 'assistant', content: '❌ Ocurrió un error al consultar la API de Gemini: ' + err.message },
+      ]);
     } finally {
       setAiThinking(false);
     }
   };
 
-  const handleExecuteAiAction = async (msgIndex: number, action: AiActionPayload) => {
+  const handleAskAI = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    await submitToAssistant({ text: aiPrompt, fromVoice: false });
+  };
+
+  const handleStartVoiceDictation = async () => {
+    if (isListening) {
+      voiceSessionRef.current?.stopAndSubmit();
+      return;
+    }
+    if (aiThinking) return;
+
+    const currentKey = getActiveApiKey();
+    if (!currentKey) {
+      setMode('ai');
+      setShowKeyConfig(true);
+      toast.info('Configura primero tu llave gratuita de Gemini API.');
+      return;
+    }
+
+    stopAssistantSpeech();
+    setMode('ai');
+    setLiveTranscript('');
+    setIsListening(true);
+
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user;
-      if (!user) throw new Error('Sesión no iniciada.');
+      const session = await startVoiceCapture({
+        onModeResolved: (resolvedMode) => {
+          setVoiceEngineMode(resolvedMode);
+        },
+        onInterimText: (text) => {
+          setLiveTranscript(text);
+        },
+        onComplete: (result) => {
+          voiceSessionRef.current = null;
+          setIsListening(false);
+          setLiveTranscript('');
 
-      const p = action.payload || {};
-
-      if (action.type === 'create_task') {
-        const cleanArea = String(p.area || 'Personal').trim() || 'Personal';
-        const cleanTags = Array.isArray(p.tags) ? p.tags.map((t: any) => String(t).trim()).filter(Boolean) : [];
-        const fullPayload: Record<string, any> = {
-          user_id: user.id,
-          title: String(p.title || action.summary || 'Nueva tarea').trim(),
-          description: null,
-          priority: p.priority || 'Media',
-          area: cleanArea,
-          status: 'pending',
-          tags: cleanTags,
-          due_date: p.due_date || null,
-          completed: false,
-        };
-        const { error } = await supabase.from('tasks').insert([fullPayload]);
-        if (error) {
-          const fallback = {
-            user_id: user.id,
-            title: fullPayload.title,
-            description: serializeDescriptionWithMeta('', cleanArea, 'pending', cleanTags),
-            priority: fullPayload.priority,
-            due_date: fullPayload.due_date,
-            completed: false,
-          };
-          const retry = await supabase.from('tasks').insert([fallback]);
-          if (retry.error) throw retry.error;
-        }
-      } else if (action.type === 'create_expense') {
-        const dateVal = /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : new Date().toISOString().split('T')[0];
-        const cat = p.category === 'insumos' || p.category === 'servicios' ? p.category : 'comida';
-        const conceptVal = cat === 'servicios' ? `[Ocasional] ${p.concept || action.summary}` : (p.concept || action.summary);
-        const basePayload = {
-          user_id: user.id,
-          category: cat,
-          concept: String(conceptVal).trim(),
-          amount: Number(p.amount) || 0,
-          created_at: new Date(`${dateVal}T12:00:00Z`).toISOString(),
-        };
-        const { error } = await supabase.from('finance_expenses').insert([{ ...basePayload, date: dateVal }]);
-        if (error) {
-          const retry = await supabase.from('finance_expenses').insert([basePayload]);
-          if (retry.error) throw retry.error;
-        }
-        window.dispatchEvent(new Event('ac_finance_changed'));
-      } else if (action.type === 'create_mandado') {
-        const qtyStr = p.quantity ? ` | Cant: ${p.quantity}` : '';
-        const storeStr = p.location ? ` — ${p.location}` : '';
-        const payload: Record<string, any> = {
-          user_id: user.id,
-          name: String(p.name || action.summary).trim(),
-          price: p.price ? Number(p.price) : null,
-          quantity: p.quantity || null,
-          location: `🍔 Comida | 🥗 Semanal${qtyStr}${storeStr}`,
-          type: 'semanal',
-          category: 'comida',
-          priority: 'Media',
-          bought: false,
-        };
-        const { error } = await supabase.from('shopping_list').insert([payload]);
-        if (error) {
-          delete payload.quantity;
-          delete payload.type;
-          delete payload.category;
-          const retry = await supabase.from('shopping_list').insert([payload]);
-          if (retry.error) throw retry.error;
-        }
-      } else if (action.type === 'create_note') {
-        const { error } = await supabase.from('notes').insert([
-          {
-            user_id: user.id,
-            title: String(p.title || action.summary).trim(),
-            category: String(p.category || 'General').trim(),
-            content: String(p.content || action.summary).trim(),
-          },
-        ]);
-        if (error) throw error;
-      }
-
-      invalidateCache('dashboard');
-      invalidateCache('search_global');
-      invalidateCache('ai_db_snapshot');
-
-      setAiChat((prev) =>
-        prev.map((m, idx) => (idx === msgIndex ? { ...m, actionExecuted: true } : m))
-      );
-      toast.success(`Acción ejecutada: ${action.summary} ✅`);
+          if (result.kind === 'text' && result.transcript.trim()) {
+            void submitToAssistant({ text: result.transcript.trim(), fromVoice: true });
+          } else if (result.kind === 'audio' && result.base64) {
+            void submitToAssistant({
+              audio: {
+                base64: result.base64,
+                mimeType: result.mimeType,
+                durationSec: result.durationSec,
+              },
+              fromVoice: true,
+            });
+          } else {
+            toast.info('No se detectó voz. Toca el micrófono e intenta de nuevo.');
+          }
+        },
+        onError: (msg) => {
+          voiceSessionRef.current = null;
+          setIsListening(false);
+          setLiveTranscript('');
+          toast.error(msg);
+        },
+      });
+      voiceSessionRef.current = session;
     } catch (err: any) {
-      toast.error('Error al ejecutar acción: ' + err.message);
+      voiceSessionRef.current = null;
+      setIsListening(false);
+      setLiveTranscript('');
+      toast.error(err?.message || 'No fue posible iniciar el micrófono.');
     }
   };
+
+  const handleCancelVoiceDictation = () => {
+    voiceSessionRef.current?.cancel();
+    voiceSessionRef.current = null;
+    setIsListening(false);
+    setLiveTranscript('');
+  };
+
+  // Auto-start voice when opened specifically from a global Voice button
+  useEffect(() => {
+    if (isOpen && autoStartVoice) {
+      onAutoVoiceConsumed?.();
+      if (getActiveApiKey()) {
+        void handleStartVoiceDictation();
+      } else {
+        setMode('ai');
+        setShowKeyConfig(true);
+      }
+    }
+  }, [isOpen, autoStartVoice]);
 
 
   const handleTogglePin = (e: React.MouseEvent, res: SearchResult) => {
@@ -1007,13 +1248,17 @@ Campos por tipo:
             className="relative w-full h-full md:h-auto md:max-w-2xl bg-white dark:bg-gray-950 rounded-none md:rounded-3xl border-none md:border md:border-gray-200/60 md:dark:border-gray-800/60 shadow-none md:shadow-[0_32px_80px_rgba(0,0,0,0.28)] overflow-hidden z-10 flex flex-col max-h-screen md:max-h-[85vh]"
           >
             {/* Header / Mode Selector */}
-            <div className="px-5 pt-4 pb-3 border-b border-gray-100 dark:border-gray-800/80 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-gray-100 dark:border-gray-800/80 space-y-3 shrink-0">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 {/* Mode Tabs */}
                 <div className="flex items-center gap-1.5 p-1 bg-gray-100 dark:bg-gray-900 rounded-2xl">
                   <button
-                    onClick={() => setMode('search')}
-                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-syne font-bold uppercase tracking-wider transition-all ${
+                    type="button"
+                    onClick={() => {
+                      handleCancelVoiceDictation();
+                      setMode('search');
+                    }}
+                    className={`flex items-center gap-2 px-3.5 min-h-[38px] py-1.5 rounded-xl text-xs font-syne font-bold uppercase tracking-wider transition-all cursor-pointer ${
                       mode === 'search'
                         ? 'bg-white dark:bg-gray-800 text-black dark:text-white shadow-sm'
                         : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
@@ -1023,31 +1268,69 @@ Campos por tipo:
                     <span>Buscador</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => setMode('ai')}
-                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-syne font-bold uppercase tracking-wider transition-all ${
+                    className={`flex items-center gap-2 px-3.5 min-h-[38px] py-1.5 rounded-xl text-xs font-syne font-bold uppercase tracking-wider transition-all cursor-pointer ${
                       mode === 'ai'
                         ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md'
                         : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
                     }`}
                   >
                     <HiSparkles className="text-sm text-amber-300 animate-pulse" />
-                    <span>Asistente IA</span>
+                    <span>Asistente Voz &amp; IA</span>
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   {mode === 'ai' && (
-                    <button
-                      onClick={() => setShowKeyConfig(!showKeyConfig)}
-                      className="p-1.5 text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all"
-                      title="Configurar Gemini API Key (100% Gratis)"
-                    >
-                      <HiOutlineKey className="text-base" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={toggleAutoSaveVoice}
+                        title={
+                          autoSaveVoice
+                            ? 'Guardado automático activo: los registros dictados se guardan al instante con opción de Deshacer'
+                            : 'Guardado manual: el asistente pedirá confirmación antes de guardar cada registro'
+                        }
+                        className={`px-2.5 min-h-[38px] rounded-xl font-syne text-[10px] font-bold uppercase tracking-wider border transition-all cursor-pointer flex items-center gap-1 ${
+                          autoSaveVoice
+                            ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-gray-100 dark:bg-gray-900 border-gray-200 dark:border-gray-800 text-gray-500 dark:text-gray-400'
+                        }`}
+                      >
+                        <span>{autoSaveVoice ? '⚡ Auto-guardar' : '✋ Confirmar'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleSpeakReplies}
+                        title={speakReplies ? 'Silenciar respuesta hablada' : 'Activar lectura por voz de respuestas ($0 USD)'}
+                        aria-label="Alternar respuesta hablada"
+                        className={`min-w-[38px] min-h-[38px] p-2 rounded-xl transition-all flex items-center justify-center cursor-pointer ${
+                          speakReplies
+                            ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                            : 'text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800'
+                        }`}
+                      >
+                        {speakReplies ? <HiOutlineVolumeUp className="text-base" /> : <HiOutlineVolumeOff className="text-base" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowKeyConfig(!showKeyConfig)}
+                        aria-label="Configurar llave Gemini"
+                        className="min-w-[38px] min-h-[38px] p-2 text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all flex items-center justify-center cursor-pointer"
+                        title="Configurar Gemini API Key (100% Gratis)"
+                      >
+                        <HiOutlineKey className="text-base" />
+                      </button>
+                    </>
                   )}
                   <button
+                    type="button"
                     onClick={onClose}
-                    className="p-1.5 text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all"
+                    aria-label="Cerrar asistente"
+                    className="min-w-[38px] min-h-[38px] p-2 text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all flex items-center justify-center cursor-pointer"
                   >
                     <HiOutlineX className="text-base" />
                   </button>
@@ -1222,28 +1505,44 @@ Campos por tipo:
                 {/* Chat History */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-none min-h-[220px]">
                   {aiChat.length === 0 ? (
-                    <div className="py-12 text-center space-y-3">
-                      <div className="size-14 bg-indigo-100 dark:bg-indigo-950/60 rounded-3xl flex items-center justify-center text-indigo-600 dark:text-indigo-400 mx-auto text-2xl">
-                        <HiOutlineSparkles />
+                    <div className="py-6 sm:py-8 text-center space-y-4">
+                      <button
+                        type="button"
+                        disabled={aiThinking}
+                        onClick={handleStartVoiceDictation}
+                        className={`mx-auto px-6 min-h-[56px] py-3.5 rounded-2xl font-dm-sans font-bold text-sm sm:text-base flex items-center justify-center gap-3 shadow-lg transition-all active:scale-95 cursor-pointer ${
+                          isListening
+                            ? 'bg-rose-600 hover:bg-rose-700 text-white ring-4 ring-rose-500/25'
+                            : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-indigo-500/25'
+                        }`}
+                      >
+                        <HiOutlineMicrophone className={`text-xl ${isListening ? 'animate-pulse' : ''}`} />
+                        <span>{isListening ? 'Escuchando... Toca para enviar' : 'Toca para dictar con tu voz'}</span>
+                      </button>
+
+                      <div className="space-y-1">
+                        <p className="font-dm-sans font-bold text-base text-gray-900 dark:text-gray-100">
+                          Registra pendientes, fechas en calendario y gastos hablando
+                        </p>
+                        <p className="font-inter text-xs text-gray-400 dark:text-gray-500 max-w-md mx-auto leading-relaxed">
+                          Dile con naturalidad qué agendar o anotar (incluso varias cosas en una sola frase). 100% sin costo usando el micrófono de tu dispositivo y Gemini Flash.
+                        </p>
                       </div>
-                      <p className="font-dm-sans font-bold text-base text-gray-900 dark:text-gray-100">
-                        ¡Hola! Soy tu asistente de panel personal.
-                      </p>
-                      <p className="font-inter text-xs text-gray-400 dark:text-gray-500 max-w-sm mx-auto leading-relaxed">
-                        Consulta tareas, finanzas, deudas, notas y recetas con Gemini API (el contenido secreto de tu Bóveda nunca se comparte).
-                      </p>
-                      <div className="flex flex-wrap justify-center gap-2 pt-2">
+
+                      <div className="flex flex-wrap justify-center gap-2 pt-1 max-w-lg mx-auto">
                         {[
-                          '¿Qué deudas tengo pendientes?',
-                          '¿Qué tareas tengo para hoy?',
-                          'Dime ideas de cena con mis recetas',
-                          '¿Cuánto he gastado este mes?',
-                        ].map(q => (
+                          'Agenda mañana a las 10 am reunión de seguimiento en el calendario',
+                          'Registra pendiente urgente enviar reporte hoy',
+                          'Recordatorio todos los miércoles a las 8 pm revisar pagos',
+                          '¿Qué pendientes y fechas tengo próximos?',
+                        ].map((q) => (
                           <button
                             key={q}
                             type="button"
-                            onClick={() => { setAiPrompt(q); }}
-                            className="px-3 min-h-[40px] py-1.5 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl text-xs font-inter transition-all cursor-pointer"
+                            onClick={() => {
+                              void submitToAssistant({ text: q, fromVoice: false });
+                            }}
+                            className="px-3 min-h-[40px] py-1.5 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl text-xs font-inter transition-all cursor-pointer text-left"
                           >
                             {q}
                           </button>
@@ -1251,85 +1550,227 @@ Campos por tipo:
                       </div>
                     </div>
                   ) : (
-                    aiChat.map((msg, i) => (
-                      <motion.div
-                        key={i}
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'} space-y-1.5`}
-                      >
-                        {msg.role === 'assistant' && (
-                          <div className="flex items-center gap-1.5 text-[10px] font-syne font-bold uppercase tracking-widest text-indigo-500 dark:text-indigo-400 px-1">
-                            <HiSparkles className="text-xs" />
-                            <span>Asistente IA</span>
-                          </div>
-                        )}
-                        <div
-                          className={`shadow-sm ${
-                            msg.role === 'user'
-                              ? 'max-w-[85%] px-5 py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-2xl rounded-tr-none font-inter text-sm leading-relaxed border border-blue-500/20'
-                              : 'max-w-[96%] p-6 sm:p-7 bg-gray-100/90 dark:bg-gray-900/90 text-gray-900 dark:text-gray-100 rounded-3xl rounded-tl-none border border-gray-200/70 dark:border-gray-800/70'
-                          }`}
+                    aiChat.map((msg, i) => {
+                      const pendingCount = (msg.actions || []).filter(
+                        (a) => a.status === 'pending' || a.status === 'undone'
+                      ).length;
+
+                      return (
+                        <motion.div
+                          key={i}
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'} space-y-1.5`}
                         >
-                          {msg.role === 'user' ? (
-                            <span className="whitespace-pre-wrap">{msg.content}</span>
-                          ) : (
-                            <div className="space-y-3">
-                              <MarkdownRenderer content={msg.content} />
-                              {msg.action && (
-                                <div className="p-3.5 rounded-2xl bg-white dark:bg-gray-950 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                  <div className="min-w-0">
-                                    <span className="block font-syne text-[9px] font-bold uppercase tracking-widest text-indigo-500">
-                                      Acción Sugerida
-                                    </span>
-                                    <p className="font-inter text-xs font-medium text-gray-800 dark:text-gray-200 truncate">
-                                      {msg.action.summary}
-                                    </p>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    disabled={msg.actionExecuted}
-                                    onClick={() => handleExecuteAiAction(i, msg.action!)}
-                                    className={`px-4 min-h-[44px] py-2 rounded-xl font-syne text-[10px] font-bold uppercase tracking-wider shrink-0 transition-all cursor-pointer ${
-                                      msg.actionExecuted
-                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 cursor-default'
-                                        : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm active:scale-95'
-                                    }`}
-                                  >
-                                    {msg.actionExecuted ? '✓ Ejecutado' : 'Confirmar y Ejecutar'}
-                                  </button>
-                                </div>
-                              )}
+                          {msg.role === 'assistant' && (
+                            <div className="flex items-center gap-1.5 text-[10px] font-syne font-bold uppercase tracking-widest text-indigo-500 dark:text-indigo-400 px-1">
+                              <HiSparkles className="text-xs" />
+                              <span>Asistente Voz &amp; IA</span>
                             </div>
                           )}
-                        </div>
-                      </motion.div>
-                    ))
+                          <div
+                            className={`shadow-sm ${
+                              msg.role === 'user'
+                                ? 'max-w-[85%] px-5 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-2xl rounded-tr-none font-inter text-sm leading-relaxed border border-blue-500/20'
+                                : 'max-w-[96%] p-4 sm:p-6 bg-gray-100/90 dark:bg-gray-900/90 text-gray-900 dark:text-gray-100 rounded-3xl rounded-tl-none border border-gray-200/70 dark:border-gray-800/70'
+                            }`}
+                          >
+                            {msg.role === 'user' ? (
+                              <span className="whitespace-pre-wrap flex items-center gap-2">
+                                {msg.viaVoice && <HiOutlineMicrophone className="shrink-0 text-amber-200" />}
+                                <span>{msg.content}</span>
+                              </span>
+                            ) : (
+                              <div className="space-y-3">
+                                <MarkdownRenderer content={msg.content} />
+
+                                {msg.actions && msg.actions.length > 0 && (
+                                  <div className="space-y-2 pt-1">
+                                    {msg.actions.length > 1 && pendingCount > 1 && (
+                                      <div className="flex items-center justify-between gap-2 pb-1">
+                                        <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-indigo-500">
+                                          {msg.actions.length} registros detectados
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleConfirmAllPending(i, msg.actions!)}
+                                          className="px-3.5 min-h-[38px] py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-syne text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-all"
+                                        >
+                                          Confirmar todos ({pendingCount})
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    {msg.actions.map((entry, aIdx) => {
+                                      const meta = AI_ACTION_META[entry.action.type] || AI_ACTION_META.create_task;
+                                      return (
+                                        <div
+                                          key={aIdx}
+                                          className="p-3 rounded-2xl bg-white dark:bg-gray-950 border border-gray-200/80 dark:border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                                        >
+                                          <div className="min-w-0 space-y-1">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                              <span
+                                                className={`inline-flex items-center px-2 py-0.5 rounded-md border font-syne text-[9px] font-bold uppercase tracking-wider ${meta.toneClass}`}
+                                              >
+                                                {meta.badge}
+                                              </span>
+                                              {entry.status === 'executed' && entry.receipt && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    onClose();
+                                                    navigate(entry.receipt!.modulePath);
+                                                  }}
+                                                  className="font-syne text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                                                >
+                                                  Ver en {entry.receipt.moduleLabel} ↗
+                                                </button>
+                                              )}
+                                            </div>
+                                            <p className="font-inter text-xs sm:text-sm font-medium text-gray-800 dark:text-gray-200 break-words">
+                                              {entry.action.summary}
+                                            </p>
+                                          </div>
+
+                                          <div className="flex items-center gap-2 shrink-0">
+                                            {entry.status === 'executing' && (
+                                              <span className="px-3 min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-syne text-[10px] font-bold uppercase tracking-wider">
+                                                <span className="size-3 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                                                Guardando...
+                                              </span>
+                                            )}
+
+                                            {entry.status === 'executed' && (
+                                              <>
+                                                <span className="px-3 min-h-[40px] inline-flex items-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-syne text-[10px] font-bold uppercase tracking-wider">
+                                                  ✓ Guardado
+                                                </span>
+                                                {entry.receipt?.insertedId && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleUndoEntry(i, aIdx, entry.receipt)}
+                                                    title="Deshacer este registro"
+                                                    className="px-3 min-h-[40px] inline-flex items-center gap-1 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-300 text-gray-600 dark:text-gray-300 font-syne text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                                                  >
+                                                    <HiOutlineReply className="text-xs" />
+                                                    <span>Deshacer</span>
+                                                  </button>
+                                                )}
+                                              </>
+                                            )}
+
+                                            {(entry.status === 'pending' || entry.status === 'undone') && (
+                                              <button
+                                                type="button"
+                                                onClick={() => executeSingleEntry(i, aIdx, entry.action)}
+                                                className="px-4 min-h-[44px] py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-syne text-[10px] font-bold uppercase tracking-wider shrink-0 transition-all shadow-sm active:scale-95 cursor-pointer"
+                                              >
+                                                {entry.status === 'undone' ? 'Volver a guardar' : 'Confirmar y Guardar'}
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </motion.div>
+                      );
+                    })
                   )}
 
                   {aiThinking && (
                     <div className="flex items-center gap-2 text-xs font-syne font-bold uppercase tracking-wider text-indigo-500 dark:text-indigo-400 p-2">
                       <div className="size-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-                      <span>Analizando tu información en el panel...</span>
+                      <span>Procesando e identificando registros...</span>
                     </div>
                   )}
 
                   <div ref={chatEndRef} />
                 </div>
 
-                {/* Chat Input */}
-                <form onSubmit={handleAskAI} className="p-3 border-t border-gray-100 dark:border-gray-800 flex items-center gap-2 bg-gray-50/50 dark:bg-gray-900/50">
+                {/* Live Voice Listening Bar */}
+                {isListening && (
+                  <div className="px-4 py-3 bg-rose-50/90 dark:bg-rose-950/40 border-t border-rose-200/70 dark:border-rose-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+                    <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                      <span className="relative flex size-3 mt-1 sm:mt-0 shrink-0">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                        <span className="relative inline-flex rounded-full size-3 bg-rose-600" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-rose-600 dark:text-rose-300">
+                            {voiceEngineMode === 'audio_recorder' ? 'Grabando audio para IA' : 'Escuchando en vivo'} ·{' '}
+                            {String(Math.floor(listeningSec / 60)).padStart(2, '0')}:
+                            {String(listeningSec % 60).padStart(2, '0')}
+                          </span>
+                        </div>
+                        <p className="font-inter text-xs sm:text-sm text-gray-800 dark:text-gray-100 truncate">
+                          {liveTranscript ||
+                            'Habla ahora... di qué pendiente, fecha en calendario o gasto registrar'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 justify-end">
+                      <button
+                        type="button"
+                        onClick={handleCancelVoiceDictation}
+                        className="px-3.5 min-h-[44px] py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 font-syne text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => voiceSessionRef.current?.stopAndSubmit()}
+                        className="px-4 min-h-[44px] py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-syne text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm cursor-pointer"
+                      >
+                        <HiOutlineStop className="text-sm" />
+                        <span>Detener y Enviar</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Chat Input + Microphone Trigger */}
+                <form
+                  onSubmit={handleAskAI}
+                  className="p-3 border-t border-gray-100 dark:border-gray-800 flex items-center gap-2 bg-gray-50/50 dark:bg-gray-900/50 shrink-0"
+                >
+                  <button
+                    type="button"
+                    disabled={aiThinking}
+                    onClick={handleStartVoiceDictation}
+                    title={isListening ? 'Detener y enviar comando de voz' : 'Dictar registro o consulta por voz ($0 USD)'}
+                    aria-label={isListening ? 'Detener dictado' : 'Iniciar dictado por voz'}
+                    className={`min-w-[46px] min-h-[46px] p-2.5 rounded-xl transition-all flex items-center justify-center shrink-0 cursor-pointer shadow-xs ${
+                      isListening
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse'
+                        : 'bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30'
+                    }`}
+                  >
+                    {isListening ? <HiOutlineStop className="text-lg" /> : <HiOutlineMicrophone className="text-lg" />}
+                  </button>
+
                   <input
+                    ref={aiInputRef}
                     type="text"
                     value={aiPrompt}
-                    onChange={e => setAiPrompt(e.target.value)}
-                    placeholder="Hazle una consulta a tu información..."
-                    className="flex-1 px-4 py-2.5 bg-white dark:bg-gray-950 border border-gray-200/60 dark:border-gray-800 rounded-xl outline-none font-inter text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400 transition-all"
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    placeholder="Dicta con 🎙️ o escribe qué agendar o registrar..."
+                    className="flex-1 px-4 min-h-[46px] py-2.5 bg-white dark:bg-gray-950 border border-gray-200/60 dark:border-gray-800 rounded-xl outline-none font-inter text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400 transition-all"
                   />
                   {aiChat.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setAiChat([])}
+                      onClick={() => {
+                        stopAssistantSpeech();
+                        setAiChat([]);
+                      }}
                       className="min-w-[44px] min-h-[44px] p-2 text-red-500 dark:text-red-400 bg-red-500/10 dark:bg-red-500/20 hover:bg-red-500/20 dark:hover:bg-red-500/35 border border-red-500/20 dark:border-red-500/30 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
                       title="Borrar chat"
                       aria-label="Borrar chat"
@@ -1341,7 +1782,7 @@ Campos por tipo:
                     type="submit"
                     disabled={!aiPrompt.trim() || aiThinking}
                     aria-label="Enviar consulta"
-                    className="min-w-[44px] min-h-[44px] p-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl transition-all shadow-sm flex items-center justify-center shrink-0 cursor-pointer"
+                    className="min-w-[46px] min-h-[46px] p-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl transition-all shadow-sm flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <HiOutlinePaperAirplane className="text-base rotate-90" />
                   </button>
@@ -1350,7 +1791,7 @@ Campos por tipo:
             )}
 
             {/* Footer */}
-            <div className="px-5 py-3 bg-gray-50/60 dark:bg-gray-900/60 border-t border-gray-100 dark:border-gray-800/60 flex items-center justify-between text-[10px] font-syne font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500">
+            <div className="px-5 py-3 bg-gray-50/60 dark:bg-gray-900/60 border-t border-gray-100 dark:border-gray-800/60 flex items-center justify-between text-[10px] font-syne font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500 shrink-0">
               {mode === 'search' ? (
                 <>
                   <div className="flex items-center gap-3">
@@ -1371,8 +1812,8 @@ Campos por tipo:
                 </>
               ) : (
                 <div className="flex items-center justify-between w-full">
-                  <span>Asistente con IA (Gemini 1.5 Flash - 100% Gratis)</span>
-                  <span>ESC para cerrar</span>
+                  <span>Asistente por Voz &amp; Texto (Gemini Flash · $0 USD)</span>
+                  <span className="hidden sm:inline">Ctrl+Shift+V para voz · ESC cerrar</span>
                 </div>
               )}
             </div>

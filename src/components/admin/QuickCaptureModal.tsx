@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HiX, HiOutlineCamera, HiOutlineCheckCircle } from 'react-icons/hi';
+import { HiX, HiOutlineCamera, HiOutlineCheckCircle, HiOutlineMicrophone } from 'react-icons/hi';
 import { supabase } from '@/lib/supabase';
 import { invalidateCache } from '@/lib/cache';
 import { useToast } from '@/components/common/ToastContext';
@@ -22,9 +22,14 @@ type CaptureTab = 'task' | 'expense' | 'note' | 'mandado';
 interface QuickCaptureModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenVoiceAssistant?: () => void;
 }
 
-export default function QuickCaptureModal({ isOpen, onClose }: QuickCaptureModalProps) {
+export default function QuickCaptureModal({
+  isOpen,
+  onClose,
+  onOpenVoiceAssistant,
+}: QuickCaptureModalProps) {
   const [tab, setTab] = useState<CaptureTab>('task');
   const [submitting, setSubmitting] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
@@ -275,7 +280,7 @@ export default function QuickCaptureModal({ isOpen, onClose }: QuickCaptureModal
               >
                 {/* 1. Sticky Header */}
                 <div className="p-6 pb-4 border-b border-gray-100 dark:border-gray-800 shrink-0 space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
                       <h2 className="font-dm-sans text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
                         Captura Rápida
@@ -284,13 +289,29 @@ export default function QuickCaptureModal({ isOpen, onClose }: QuickCaptureModal
                         Registra al instante sin salir de tu pantalla actual.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="min-w-[40px] min-h-[40px] p-2 rounded-xl text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer flex items-center justify-center"
-                    >
-                      <HiX className="text-xl" />
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {onOpenVoiceAssistant && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenVoiceAssistant();
+                          }}
+                          className="px-3 min-h-[40px] py-1.5 rounded-xl bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-syne text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all"
+                          title="Dictar pendientes, fechas o gastos con tu voz"
+                        >
+                          <HiOutlineMicrophone className="text-sm" />
+                          <span>Dictar con IA</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={onClose}
+                        className="min-w-[40px] min-h-[40px] p-2 rounded-xl text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer flex items-center justify-center"
+                      >
+                        <HiX className="text-xl" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Mode Switcher */}

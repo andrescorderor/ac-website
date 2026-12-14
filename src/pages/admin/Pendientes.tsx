@@ -192,6 +192,11 @@ export default function Pendientes() {
 
   useEffect(() => {
     fetchTasksAndConfig();
+    const onPanelChanged = () => {
+      fetchTasksAndConfig();
+    };
+    window.addEventListener('ac_panel_data_changed', onPanelChanged);
+    return () => window.removeEventListener('ac_panel_data_changed', onPanelChanged);
   }, []);
 
   const fetchTasksAndConfig = async () => {

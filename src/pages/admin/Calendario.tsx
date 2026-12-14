@@ -258,6 +258,11 @@ export default function Calendario() {
 
   useEffect(() => {
     loadData();
+    const onPanelChanged = () => {
+      loadData(true);
+    };
+    window.addEventListener('ac_panel_data_changed', onPanelChanged);
+    return () => window.removeEventListener('ac_panel_data_changed', onPanelChanged);
   }, []);
 
   const loadData = async (force = false) => {

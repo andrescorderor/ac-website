@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/ac-website-icon.svg" alt="Logo" width="100" />
   
-  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.6.1) 🔍✨
+  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.7.0) 🔍✨
   
   **Welcome to my personal ecosystem: a professional portfolio and a custom productivity hub.**  
   Built with UX/UI best practices, premium design, and a focus on mobile-first efficiency.
@@ -16,11 +16,15 @@
 
 ---
 
-## 🚀 Overview (Version 10.6.1)
+## 🚀 Overview (Version 10.7.0)
 
 This repository hosts a dual-purpose platform:
 1. **Professional Portfolio & Organic Acquisition Engine:** An interactive technical CV & automated B2B lead-generation hub featuring programmatic SEO service/location pages, technical guides, static HTML prerendering, interactive diagnostic/estimator/QA tools, a zero-cost guided scope assistant, and IndexNow auto-indexing.
-2. **Personal Panel PWA (v10.6.1):** An executive personal operating system featuring:
+2. **Personal Panel PWA (v10.7.0):** An executive personal operating system featuring:
+   * **Asistente IA por Voz $0 USD con Registro Multi-Módulo y Guardado con Deshacer (`CommandPalette.tsx`, `src/lib/voiceInput.ts`, `src/lib/aiActions.ts`, `DashboardLayout.tsx` — `v10.7.0`):**
+     * **Captura de Voz Universal sin Costo ($0 USD):** Botón directo `🎙️ Voz IA` en barra móvil, barra superior de escritorio (`Ctrl + Shift + V`), `QuickCaptureModal` y atajo PWA (`/admin/panel?voice=1`). Combina dictado en vivo con Web Speech API (`es-MX`) y respaldo automático multimodal por `MediaRecorder` hacia Gemini Flash Free Tier (0 bytes en Storage) para compatibilidad total en dispositivos móviles y escritorio, más lectura opcional de respuestas (`speechSynthesis`).
+     * **Registro Inteligente de Pendientes, Fechas en Calendario y 8 Módulos en una Sola Frase:** Resuelve fechas relativas exactas (*hoy*, *mañana*, *este viernes*, *cada miércoles*) mediante calendario temporal de 14 días e inserta múltiples registros simultáneos en **Calendario 360° / Recordatorios** (únicos o recurrentes con hora), **Pendientes**, **Finanzas**, **Mandado Semanal**, **Compras**, **Deudas**, **Checklist Mensual** y **Notas**.
+     * **Auto-Guardado Instantáneo con `Deshacer` y Refresco en Vivo:** Switch `⚡ Auto-guardar` que ejecuta los registros dictados al instante con botón `↩️ Deshacer` por tarjeta, notificación `toast.undoable` y actualización inmediata de las vistas activas (`ac_panel_data_changed`).
    * **Blindaje de Persistencia y Deduplicación en Escáner y Mandado (`MandadoScannerModal.tsx`, `MandadoModal.tsx` — `v10.6.1`):**
      * **Sincronización Anti-Duplicados y Confirmación de Escritura:** Al completar o agregar productos desde foto/ticket, el escáner sincroniza todas las filas coincidentes por nombre normalizado, valida con `.select('id')` que Supabase confirmó el guardado, espera la recarga de `MandadoModal` antes de cerrar y prioriza registros por `updated_at` reciente para evitar que filas antiguas oculten compras recién registradas.
      * **Protección `Deshacer` en Renovación Semanal:** El botón `Renovar` en `MandadoModal` ahora soporta `toast.undoable` para revertir con 1 toque si se pulsa por accidente.
@@ -259,9 +263,9 @@ The productivity hub is a mobile-optimized private dashboard with 12 specialized
 
 ---
 
-## ✨ Design System & Master UX Specs (v10.6.1)
+## ✨ Design System & Master UX Specs (v10.7.0)
 
-*   🏷️ **Automatic Commit-Based Versioning (`v10.6.1`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
+*   🏷️ **Automatic Commit-Based Versioning (`v10.7.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
 *   📌 **Sincronización Inteligente de Elementos Fijados:** Los elementos completados o eliminados (tareas terminadas, deudas liquidadas, compras realizadas o registros borrados) se purgan automáticamente de los elementos fijados tanto en Supabase como en la vista de inicio, y la navegación dirige con precisión a sus respectivos módulos sin forzar modales.
 *   📲 **Soporte Apple Web Push en Segundo Plano (iOS / Móvil):** Arquitectura VAPID con suscripción automática del dispositivo y despacho de notificaciones Push diarias a las 08:00 AM para tareas vencidas, riegos de plantas y eventos.
 *   🕒 **Historial de Compras por Producto de Mandado:** Registro y consulta de fechas históricas de compra por cada producto del mandado quincenal e insumos con acceso directo junto a las acciones de editar y eliminar.

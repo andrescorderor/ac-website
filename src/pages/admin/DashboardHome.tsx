@@ -163,9 +163,15 @@ export default function DashboardHome() {
     const handlePinnedChanged = () => {
       setPinnedItems(getPinnedItems());
     };
+    const handlePanelDataChanged = () => {
+      fetchStats();
+    };
     window.addEventListener('ac_pinned_changed', handlePinnedChanged);
-    return () =>
+    window.addEventListener('ac_panel_data_changed', handlePanelDataChanged);
+    return () => {
       window.removeEventListener('ac_pinned_changed', handlePinnedChanged);
+      window.removeEventListener('ac_panel_data_changed', handlePanelDataChanged);
+    };
   }, []);
 
   const loadPinned = async () => {

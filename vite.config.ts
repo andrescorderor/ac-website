@@ -35,6 +35,19 @@ export default defineConfig({
         ],
         shortcuts: [
           {
+            name: 'Dictar con Voz IA',
+            short_name: 'Voz IA',
+            description: 'Dictar pendientes, fechas o gastos por voz',
+            url: '/admin/panel?voice=1',
+            icons: [
+              {
+                src: 'assets/ac-website-icon-192.png',
+                sizes: '192x192',
+                type: 'image/png',
+              },
+            ],
+          },
+          {
             name: 'Nueva Tarea',
             short_name: 'Tarea',
             description: 'Crear una nueva tarea pendiente',

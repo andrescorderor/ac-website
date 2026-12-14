@@ -46,6 +46,7 @@ import {
   HiOutlineGlobe,
   HiOutlineChevronDoubleLeft,
   HiOutlineChevronDoubleRight,
+  HiOutlineMicrophone,
 } from 'react-icons/hi';
 import { FaDumbbell } from 'react-icons/fa';
 
@@ -209,9 +210,23 @@ function DashboardLayoutContent() {
     getNotificationPermissionState(),
   );
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [paletteInitialMode, setPaletteInitialMode] = useState<'search' | 'ai'>('search');
+  const [autoStartVoice, setAutoStartVoice] = useState(false);
   const [isQuickCaptureOpen, setIsQuickCaptureOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+
+  const openGlobalSearch = () => {
+    setPaletteInitialMode('search');
+    setAutoStartVoice(false);
+    setIsSearchOpen(true);
+  };
+
+  const openVoiceAssistant = () => {
+    setPaletteInitialMode('ai');
+    setAutoStartVoice(true);
+    setIsSearchOpen(true);
+  };
   const mainRef = useRef<HTMLDivElement>(null);
   const { isDarkMode, toggleDarkMode } = useTheme();
   const { toast } = useToast();
@@ -282,6 +297,19 @@ function DashboardLayoutContent() {
   }, [location.pathname]);
 
   useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('voice') === '1') {
+      openVoiceAssistant();
+      params.delete('voice');
+      const cleanSearch = params.toString();
+      navigate(
+        `${location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}`,
+        { replace: true },
+      );
+    }
+  }, [location.search, location.pathname]);
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         (e.ctrlKey || e.metaKey) &&
@@ -292,14 +320,27 @@ function DashboardLayoutContent() {
         setIsQuickCaptureOpen((prev) => !prev);
         return;
       }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'v'
+      ) {
+        e.preventDefault();
+        openVoiceAssistant();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsSearchOpen((prev) => !prev);
+        if (isSearchOpen) {
+          setIsSearchOpen(false);
+        } else {
+          openGlobalSearch();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isSearchOpen]);
 
   const checkUser = async () => {
     const {
@@ -353,16 +394,23 @@ function DashboardLayoutContent() {
       id="admin-workspace"
       className="h-[100dvh] bg-[var(--admin-canvas)] text-[var(--admin-ink)] flex overflow-hidden transition-none"
     >
-      {/* Universal Command Palette Search Modal */}
+      {/* Universal Command Palette Search & Voice AI Modal */}
       <CommandPalette
         isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
+        onClose={() => {
+          setIsSearchOpen(false);
+          setAutoStartVoice(false);
+        }}
+        initialMode={paletteInitialMode}
+        autoStartVoice={autoStartVoice}
+        onAutoVoiceConsumed={() => setAutoStartVoice(false)}
       />
 
       {/* Universal Quick Capture Modal */}
       <QuickCaptureModal
         isOpen={isQuickCaptureOpen}
         onClose={() => setIsQuickCaptureOpen(false)}
+        onOpenVoiceAssistant={openVoiceAssistant}
       />
 
       {/* ═══ Desktop Sidebar (Jira-style collapsible workspace rail) ═══ */}
@@ -547,7 +595,7 @@ function DashboardLayoutContent() {
             }`}
           >
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.6.1
+              VERSIÓN v10.7.0
             </span>
           </div>
         </div>
@@ -579,7 +627,17 @@ function DashboardLayoutContent() {
               </span>
             </div>
           </Link>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={openVoiceAssistant}
+              className="min-w-[44px] min-h-[44px] p-2 bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/35 text-indigo-600 dark:text-indigo-300 rounded-xl transition-transform active:scale-95 flex items-center justify-center cursor-pointer"
+              title="Dictar pendientes o fechas por voz a la IA"
+              aria-label="Asistente por voz IA"
+            >
+              <HiOutlineMicrophone className="text-lg" />
+            </button>
+
             <button
               type="button"
               onClick={() => setIsQuickCaptureOpen(true)}
@@ -592,7 +650,7 @@ function DashboardLayoutContent() {
 
             <button
               type="button"
-              onClick={() => setIsSearchOpen(true)}
+              onClick={openGlobalSearch}
               className="min-w-[44px] min-h-[44px] p-2 bg-[#f7f8fa] dark:bg-[#101216] border border-[#e3e6eb] dark:border-[#2b3039] rounded-xl text-[#171a21] dark:text-gray-200 transition-colors active:scale-95 flex items-center justify-center cursor-pointer"
               title="Buscar en todo el panel"
               aria-label="Buscar en todo el panel"
@@ -737,7 +795,7 @@ function DashboardLayoutContent() {
 
           <div className="text-center select-none pt-1.5">
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.6.1
+              VERSIÓN v10.7.0
             </span>
           </div>
         </div>
@@ -761,7 +819,7 @@ function DashboardLayoutContent() {
             <button
               type="button"
               aria-label="Buscar en todo el panel"
-              onClick={() => setIsSearchOpen(true)}
+              onClick={openGlobalSearch}
               className="flex items-center gap-3 px-3.5 min-h-[44px] py-2 bg-[#f7f8fa] dark:bg-[#101216] hover:bg-[#eef0f4] dark:hover:bg-[#20242c] border border-[#e3e6eb] dark:border-[#2b3039] rounded-xl text-sm text-[#737b89] dark:text-[#9ca3af] max-w-md w-full transition-colors cursor-pointer"
             >
               <HiOutlineSearch
@@ -778,6 +836,16 @@ function DashboardLayoutContent() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={openVoiceAssistant}
+              className="flex items-center gap-2 px-3.5 min-h-[44px] py-2 bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/35 text-indigo-700 dark:text-indigo-300 rounded-xl text-xs font-semibold active:scale-[0.98] transition-all cursor-pointer"
+              title="Dictar registros por voz a la IA (Ctrl + Shift + V)"
+            >
+              <HiOutlineMicrophone className="text-base" />
+              <span>Voz IA</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setIsQuickCaptureOpen(true)}
