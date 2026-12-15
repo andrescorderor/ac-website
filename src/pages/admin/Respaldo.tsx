@@ -266,7 +266,7 @@ export default function Respaldo() {
 
       const backupObj: BackupFilePayload = {
         app: 'Andrés Cordero • Personal OS',
-        version: '10.8.1',
+        version: '10.8.2',
         exported_at: new Date().toISOString(),
         user_email: user.email || 'admin',
         total_records: totalItems,

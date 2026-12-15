@@ -22,6 +22,17 @@ import {
   sanitizePurchaseQuantity,
   scoreMandadoMatch,
 } from '@/lib/mandadoSearch';
+import {
+  AiFreeGuardError,
+  assertFreeAiAllowed,
+  getFreeAiStatus,
+  isQuotaOrBillingApiError,
+  recordFreeAiAttempt,
+  recordFreeAiTokens,
+  resetFreeAiLock,
+  resolveFreeTierModels,
+  tripFreeAiCircuitBreaker,
+} from '@/lib/aiFreeGuard';
 
 interface MandadoScannerModalProps {
   isOpen: boolean;
@@ -72,7 +83,6 @@ const EXCLUDED_MODEL_KEYWORDS = [
   'robotics',
   'computer-use',
 ];
-const PREFERRED_VISION_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 
 const SOURCE_LABELS: Record<SourceType, { label: string; tone: string }> = {
   ticket: {
@@ -245,10 +255,7 @@ async function resolveVisionModels(apiKey: string): Promise<string[]> {
     // Usar lista estática si falla el descubrimiento
   }
 
-  const prioritized = PREFERRED_VISION_MODELS.filter(
-    (m) => discovered.length === 0 || discovered.includes(m)
-  );
-  return Array.from(new Set([...prioritized, ...discovered, ...PREFERRED_VISION_MODELS]));
+  return resolveFreeTierModels(discovered);
 }
 
 function getGeminiApiKey(): string {
@@ -289,7 +296,15 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
   const [scanError, setScanError] = useState<string | null>(null);
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [keyDraft, setKeyDraft] = useState('');
+  const [guardStatus, setGuardStatus] = useState(() => getFreeAiStatus());
   const { toast } = useToast();
+
+  useEffect(() => {
+    const syncGuard = () => setGuardStatus(getFreeAiStatus());
+    window.addEventListener('ac_ai_guard_changed', syncGuard);
+    if (isOpen) syncGuard();
+    return () => window.removeEventListener('ac_ai_guard_changed', syncGuard);
+  }, [isOpen]);
 
   const resetAndClose = () => {
     setPreviewUrl(null);
@@ -404,10 +419,11 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
     const trimmed = keyDraft.trim();
     if (!trimmed) return;
     saveStoredGeminiApiKey(trimmed);
+    resetFreeAiLock();
     setKeyDraft('');
     setShowKeyInput(false);
     setScanError(null);
-    toast.success('Clave de Gemini guardada. Selecciona tu imagen.');
+    toast.success('Clave de Gemini guardada con protección $0 USD activa.');
   };
 
   const findCatalogMatchByName = (name: string): CatalogMandadoItem | undefined => {
@@ -440,6 +456,15 @@ export default function MandadoScannerModal({ isOpen, onClose, onApplied }: Mand
       const msg = 'Falta configurar tu clave gratuita de Gemini API para analizar la imagen.';
       setScanError(msg);
       setShowKeyInput(true);
+      toast.error(msg);
+      return;
+    }
+
+    try {
+      assertFreeAiAllowed();
+    } catch (guardErr: any) {
+      const msg = guardErr?.message || 'Límite gratuito de IA alcanzado ($0 USD).';
+      setScanError(msg);
       toast.error(msg);
       return;
     }
@@ -493,6 +518,8 @@ Reglas:
 
       for (const model of models) {
         try {
+          assertFreeAiAllowed();
+          recordFreeAiAttempt();
           const res = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
             {
@@ -525,9 +552,16 @@ Reglas:
 
           const data = await res.json();
           if (!res.ok) {
-            lastErr = data?.error?.message || `HTTP ${res.status}`;
+            const errMsg = data?.error?.message || `HTTP ${res.status}`;
+            const errStatus = data?.error?.status || '';
+            if (isQuotaOrBillingApiError(res.status, errMsg, errStatus)) {
+              throw tripFreeAiCircuitBreaker(res.status, errMsg, errStatus);
+            }
+            lastErr = errMsg;
             continue;
           }
+
+          recordFreeAiTokens(data?.usageMetadata);
 
           const parts = data?.candidates?.[0]?.content?.parts;
           const rawText = Array.isArray(parts)
@@ -551,6 +585,9 @@ Reglas:
           }
           if (data?.error?.message) lastErr = data.error.message;
         } catch (err: any) {
+          if (err instanceof AiFreeGuardError) {
+            throw err;
+          }
           lastErr = err?.message || 'Error de red';
         }
       }
@@ -934,12 +971,26 @@ Reglas:
             {/* 1. Cabecera Fija */}
             <div className="flex items-center justify-between gap-3 p-4 sm:p-7 sm:pb-4 border-b border-gray-100 dark:border-gray-800 shrink-0">
               <div className="min-w-0">
-                <h2
-                  id="mandado-scanner-title"
-                  className="font-dm-sans text-lg sm:text-2xl font-bold text-gray-900 dark:text-white truncate"
-                >
-                  Escáner de Mandado
-                </h2>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2
+                    id="mandado-scanner-title"
+                    className="font-dm-sans text-lg sm:text-2xl font-bold text-gray-900 dark:text-white truncate"
+                  >
+                    Escáner de Mandado
+                  </h2>
+                  <span
+                    title={`Protección $0 USD activa: solo modelos gratuitos Flash (${guardStatus.requestsToday}/${guardStatus.dailyCap} consultas hoy · ${guardStatus.tokensToday.toLocaleString()} tokens). Si se alcanza la cuota, se detiene automáticamente sin cobrar.`}
+                    className={`px-2 py-0.5 rounded-full font-syne text-[9px] font-bold uppercase tracking-wider shrink-0 border ${
+                      guardStatus.isLocked
+                        ? 'bg-rose-500/15 border-rose-500/35 text-rose-600 dark:text-rose-300'
+                        : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    {guardStatus.isLocked
+                      ? '⛔ Cuota pausada ($0)'
+                      : `🛡️ Gratis ${guardStatus.requestsToday}/${guardStatus.dailyCap}`}
+                  </span>
+                </div>
                 <p className="font-inter text-xs text-gray-400 truncate">
                   Escanea tickets, productos o listas contra tu catálogo de {catalog.length} artículos.
                 </p>

@@ -23,6 +23,17 @@ import {
   stopAssistantSpeech,
 } from '@/lib/voiceInput';
 import {
+  AiFreeGuardError,
+  assertFreeAiAllowed,
+  getFreeAiStatus,
+  isQuotaOrBillingApiError,
+  recordFreeAiAttempt,
+  recordFreeAiTokens,
+  resetFreeAiLock,
+  resolveFreeTierModels,
+  tripFreeAiCircuitBreaker,
+} from '@/lib/aiFreeGuard';
+import {
   CHECKLIST_PROGRESS_STORE_KEY,
   ChecklistProgressMap,
   formatChecklistFrequency,
@@ -305,6 +316,14 @@ export default function CommandPalette({
   const [speakReplies, setSpeakReplies] = useState<boolean>(() =>
     readBoolPref('ac_ai_speak_reply_v1', false)
   );
+  const [guardStatus, setGuardStatus] = useState(() => getFreeAiStatus());
+
+  useEffect(() => {
+    const syncGuard = () => setGuardStatus(getFreeAiStatus());
+    window.addEventListener('ac_ai_guard_changed', syncGuard);
+    if (isOpen) syncGuard();
+    return () => window.removeEventListener('ac_ai_guard_changed', syncGuard);
+  }, [isOpen]);
 
   // Live Voice Dictation State
   const [isListening, setIsListening] = useState(false);
@@ -684,9 +703,10 @@ export default function CommandPalette({
     const key = tempApiKeyInput.trim();
     if (!key) return;
     writeStoredGeminiKey(key);
+    resetFreeAiLock();
     setApiKey(key);
     setShowKeyConfig(false);
-    toast.success('¡Gemini API Key guardada!');
+    toast.success('¡Gemini API Key guardada con protección $0 USD!');
   };
 
   const getActiveApiKey = () => {
@@ -803,6 +823,18 @@ export default function CommandPalette({
     if (!currentKey) {
       setShowKeyConfig(true);
       toast.info('Configura tu llave gratuita de Gemini API para usar el Asistente por Voz.');
+      return;
+    }
+
+    try {
+      assertFreeAiAllowed();
+    } catch (guardErr: any) {
+      const msg = guardErr?.message || 'Límite gratuito de IA alcanzado ($0 USD).';
+      toast.error(msg);
+      setAiChat((prev) => [
+        ...prev,
+        { role: 'assistant', content: `🛡️ **Protección $0 USD activa:** ${msg}` },
+      ]);
       return;
     }
 
@@ -989,14 +1021,7 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
         // Fallback static list
       }
 
-      const fallbackList = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
-      const candidateModels = Array.from(
-        new Set([
-          ...fallbackList.filter((m) => discoveredModels.length === 0 || discoveredModels.includes(m)),
-          ...discoveredModels,
-          ...fallbackList,
-        ])
-      );
+      const candidateModels = resolveFreeTierModels(discoveredModels);
 
       const requestPayload = {
         system_instruction: {
@@ -1006,40 +1031,54 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
       };
 
       for (const modelName of candidateModels) {
-        for (const apiVer of ['v1beta', 'v1']) {
-          try {
-            const res = await fetch(
-              `https://generativelanguage.googleapis.com/${apiVer}/models/${modelName}:generateContent`,
-              {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'x-goog-api-key': currentKey,
-                },
-                body: JSON.stringify(requestPayload),
-              }
-            );
-            const data = await res.json();
-            const parts = data?.candidates?.[0]?.content?.parts;
-            const extractedText = Array.isArray(parts)
-              ? parts
-                  .filter((p: any) => !p.thought && typeof p.text === 'string')
-                  .map((p: any) => p.text)
-                  .join('\n')
-                  .trim()
-              : '';
-            if (extractedText) {
-              answer = extractedText;
-              break;
+        try {
+          assertFreeAiAllowed();
+          recordFreeAiAttempt();
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': currentKey,
+              },
+              body: JSON.stringify(requestPayload),
             }
-            if (data.error) {
-              lastError = data.error.message;
+          );
+          const data = await res.json();
+          if (!res.ok) {
+            const errMsg = data?.error?.message || `HTTP ${res.status}`;
+            const errStatus = data?.error?.status || '';
+            if (isQuotaOrBillingApiError(res.status, errMsg, errStatus)) {
+              throw tripFreeAiCircuitBreaker(res.status, errMsg, errStatus);
             }
-          } catch (e: any) {
-            lastError = e.message;
+            lastError = errMsg;
+            continue;
           }
+
+          recordFreeAiTokens(data?.usageMetadata);
+
+          const parts = data?.candidates?.[0]?.content?.parts;
+          const extractedText = Array.isArray(parts)
+            ? parts
+                .filter((p: any) => !p.thought && typeof p.text === 'string')
+                .map((p: any) => p.text)
+                .join('\n')
+                .trim()
+            : '';
+          if (extractedText) {
+            answer = extractedText;
+            break;
+          }
+          if (data.error) {
+            lastError = data.error.message;
+          }
+        } catch (e: any) {
+          if (e instanceof AiFreeGuardError) {
+            throw e;
+          }
+          lastError = e.message;
         }
-        if (answer) break;
       }
 
       if (!answer) {
@@ -1152,6 +1191,14 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
       setMode('ai');
       setShowKeyConfig(true);
       toast.info('Configura primero tu llave gratuita de Gemini API.');
+      return;
+    }
+
+    try {
+      assertFreeAiAllowed();
+    } catch (guardErr: any) {
+      setMode('ai');
+      toast.error(guardErr?.message || 'Límite gratuito de IA alcanzado ($0 USD).');
       return;
     }
 
@@ -1305,6 +1352,19 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                 <div className="flex items-center gap-1.5">
                   {mode === 'ai' && (
                     <>
+                      <span
+                        title={`Protección $0 USD: solo modelos gratuitos Flash (${guardStatus.requestsToday}/${guardStatus.dailyCap} consultas hoy · ${guardStatus.tokensToday.toLocaleString()} tokens). Auto-bloqueo inmediato ante 429 o cuota agotada.`}
+                        className={`hidden sm:inline-flex items-center px-2.5 min-h-[34px] rounded-xl font-syne text-[9px] font-bold uppercase tracking-wider border shrink-0 ${
+                          guardStatus.isLocked
+                            ? 'bg-rose-500/15 border-rose-500/35 text-rose-600 dark:text-rose-300'
+                            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {guardStatus.isLocked
+                          ? '⛔ Cuota pausada ($0)'
+                          : `🛡️ Gratis ${guardStatus.requestsToday}/${guardStatus.dailyCap}`}
+                      </span>
+
                       <button
                         type="button"
                         onClick={toggleAutoSaveVoice}
