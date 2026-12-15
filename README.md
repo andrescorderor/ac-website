@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/ac-website-icon.svg" alt="Logo" width="100" />
   
-  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.8.0) 🔍✨
+  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.8.1) 🔍✨
   
   **Welcome to my personal ecosystem: a professional portfolio and a custom productivity hub.**  
   Built with UX/UI best practices, premium design, and a focus on mobile-first efficiency.
@@ -16,11 +16,13 @@
 
 ---
 
-## 🚀 Overview (Version 10.8.0)
+## 🚀 Overview (Version 10.8.1)
 
 This repository hosts a dual-purpose platform:
 1. **Professional Portfolio & Organic Acquisition Engine:** An interactive technical CV & automated B2B lead-generation hub featuring programmatic SEO service/location pages, technical guides, static HTML prerendering, interactive diagnostic/estimator/QA tools, a zero-cost guided scope assistant, and IndexNow auto-indexing.
-2. **Personal Panel PWA (v10.8.0):** An executive personal operating system featuring:
+2. **Personal Panel PWA (v10.8.1):** An executive personal operating system featuring:
+   * **Simplificación Visual de Cabecera y Pestañas en Mandado (`MandadoModal.tsx` — `v10.8.1`):**
+     * **Cabecera Limpia y Enfocada:** Se retira el contador/barra porcentual de comprados globales, el botón `Renovar` y las pestañas de filtro `Comida` e `Insumos`, dejando una barra ágil enfocada en **`Todos`**, **`Pendientes`** y **`🛒 Mi Lista`** junto con las acciones operativas directas (`⚡ Súper`, `Armar Lista`, `Escanear` y `+ Producto`).
    * **Precio Opcional al Tachar Compras y Constructor Pre-Súper `Mi Lista` en Mandado (`MandadoModal.tsx`, `src/lib/mandadoTripList.ts`, `MandadoScannerModal.tsx`, `CommandPalette.tsx` — `v10.8.0`):**
      * **Registro de Compra sin Precio (Tickets Extraviados o Precio Desconocido):** Al marcar un producto pendiente del mandado como comprado (`Tachar como Comprado`), el monto pasa a ser opcional con botón rápido de 1 toque **`Sin precio`** (y pill restaurable `Último: $X`). Cuando el campo queda vacío, guarda `price: null` sin heredar precios históricos ni insertar gastos ficticios o en `$0` dentro de `finance_expenses` (también soportado en `MandadoScannerModal`).
      * **Armador Pre-Tienda `🛒 Mi Lista` a partir de Pendientes:** Nuevo sub-modal de 4 partes (`📋 Armar Lista` / `Mi Lista (N)`) y botón directo `+ Lista` / `🛒 En lista` en cada fila pendiente para seleccionar, filtrar por tienda o agotados y etiquetar qué artículos comprarás antes de llegar al establecimiento, persistido multi-dispositivo a `$0 USD` mediante `systemStore` (`mandado_trip_list_v1`) con opción de finalizar/limpiar con `Deshacer`.
@@ -267,9 +269,9 @@ The productivity hub is a mobile-optimized private dashboard with 12 specialized
 
 ---
 
-## ✨ Design System & Master UX Specs (v10.8.0)
+## ✨ Design System & Master UX Specs (v10.8.1)
 
-*   🏷️ **Automatic Commit-Based Versioning (`v10.8.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
+*   🏷️ **Automatic Commit-Based Versioning (`v10.8.1`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
 *   📌 **Sincronización Inteligente de Elementos Fijados:** Los elementos completados o eliminados (tareas terminadas, deudas liquidadas, compras realizadas o registros borrados) se purgan automáticamente de los elementos fijados tanto en Supabase como en la vista de inicio, y la navegación dirige con precisión a sus respectivos módulos sin forzar modales.
 *   📲 **Soporte Apple Web Push en Segundo Plano (iOS / Móvil):** Arquitectura VAPID con suscripción automática del dispositivo y despacho de notificaciones Push diarias a las 08:00 AM para tareas vencidas, riegos de plantas y eventos.
 *   🕒 **Historial de Compras por Producto de Mandado:** Registro y consulta de fechas históricas de compra por cada producto del mandado quincenal e insumos con acceso directo junto a las acciones de editar y eliminar.

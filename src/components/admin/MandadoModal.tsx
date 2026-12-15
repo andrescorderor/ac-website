@@ -7,7 +7,6 @@ import {
   HiOutlinePlus,
   HiOutlineCheckCircle,
   HiOutlineTrash,
-  HiOutlineRefresh,
   HiOutlineLocationMarker,
   HiOutlineSearch,
   HiOutlinePencil,
@@ -92,7 +91,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
   const [wakeLock, setWakeLock] = useState<any>(null);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'trip' | 'comida' | 'insumos'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'trip'>('all');
 
   // Lista de Compra activa (selección previa antes de llegar al establecimiento)
   const [tripState, setTripState] = useState<MandadoTripListState>(EMPTY_MANDADO_TRIP_LIST);
@@ -505,8 +504,6 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
       }
       if (activeTab === 'trip') return validTripIdSet.has(item.id);
       if (activeTab === 'pending') return !item.bought;
-      if (activeTab === 'comida') return getItemCategory(item) === 'comida';
-      if (activeTab === 'insumos') return getItemCategory(item) === 'insumos';
       return true;
     });
 
@@ -881,48 +878,6 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
     }
   };
 
-  const handleRenewWeekly = async () => {
-    if (rawQuincenalList.length === 0) {
-      toast.info('No tienes artículos en tu Mandado 🥗');
-      return;
-    }
-
-    const previouslyBoughtIds = allMandado.filter((i) => i.bought).map((i) => i.id);
-    if (previouslyBoughtIds.length === 0) {
-      toast.info('Todos los productos ya están pendientes por comprar 🥗');
-      return;
-    }
-
-    try {
-      const { error } = await supabase
-        .from('shopping_list')
-        .update({ bought: false })
-        .in('id', previouslyBoughtIds);
-
-      if (error) throw error;
-
-      setItems((prev) => prev.map((i) => (isMandadoItem(i) ? { ...i, bought: false } : i)));
-      invalidateMandadoCaches();
-      toast.undoable(`Mandado renovado (${previouslyBoughtIds.length} productos desmarcados)`, async () => {
-        try {
-          const { error: undoErr } = await supabase
-            .from('shopping_list')
-            .update({ bought: true })
-            .in('id', previouslyBoughtIds);
-          if (undoErr) throw undoErr;
-          const restoredSet = new Set(previouslyBoughtIds);
-          setItems((prev) => prev.map((i) => (restoredSet.has(i.id) ? { ...i, bought: true } : i)));
-          invalidateMandadoCaches();
-          toast.success('Estado anterior del mandado restaurado ↩️');
-        } catch (err: any) {
-          toast.error('Error al deshacer renovación: ' + err.message);
-        }
-      });
-    } catch (err: any) {
-      toast.error('Error al renovar mandado: ' + err.message);
-    }
-  };
-
   const handleImportInitialList = async () => {
     const {
       data: { user },
@@ -1139,38 +1094,9 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                 </button>
               </div>
 
-              {/* Progreso & Botones de Control */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-emerald-50/70 dark:bg-emerald-950/30 p-2.5 sm:p-3.5 rounded-2xl border border-emerald-200/70 dark:border-emerald-800/40 w-full">
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-syne text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                      {rawQuincenalList.filter((i) => i.bought).length} de {rawQuincenalList.length} comprados
-                    </span>
-                    {rawQuincenalList.length > 0 && (
-                      <span className="text-xs font-dm-sans font-bold text-emerald-600 dark:text-emerald-400">
-                        (
-                        {Math.round(
-                          (rawQuincenalList.filter((i) => i.bought).length / rawQuincenalList.length) * 100
-                        )}
-                        %)
-                      </span>
-                    )}
-                  </div>
-                  <div className="w-full max-w-xs bg-emerald-200/60 dark:bg-emerald-900/60 h-2 rounded-full overflow-hidden">
-                    <div
-                      className="bg-emerald-500 h-full transition-all duration-500 rounded-full"
-                      style={{
-                        width: `${
-                          rawQuincenalList.length > 0
-                            ? (rawQuincenalList.filter((i) => i.bought).length / rawQuincenalList.length) * 100
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+              {/* Barra de Acciones Principales */}
+              <div className="flex items-center justify-between gap-2 flex-wrap w-full">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <button
                     type="button"
                     onClick={() => {
@@ -1180,7 +1106,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                       }
                       setIsFocusMode(nextFocus);
                     }}
-                    className={`px-3 min-h-[44px] py-1.5 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer ${
+                    className={`px-3.5 min-h-[44px] py-1.5 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer ${
                       isFocusMode
                         ? 'bg-amber-500 text-white animate-pulse shadow-amber-500/20'
                         : 'bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-300/50 dark:border-amber-700/40'
@@ -1195,7 +1121,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                   </button>
 
                   {isFocusMode && activeTripItems.length > 0 && (
-                    <div className="flex items-center gap-1 bg-white/80 dark:bg-gray-900/80 p-1 rounded-xl border border-emerald-200/70 dark:border-emerald-800/50">
+                    <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 p-1 rounded-xl border border-gray-200/70 dark:border-gray-700/60">
                       <button
                         type="button"
                         onClick={() => setFocusScope('trip')}
@@ -1226,7 +1152,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                       <button
                         type="button"
                         onClick={handleOpenTripBuilder}
-                        className={`px-3 min-h-[44px] py-1.5 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer border ${
+                        className={`px-3.5 min-h-[44px] py-1.5 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer border ${
                           activeTripItems.length > 0
                             ? 'bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-700 dark:text-indigo-300 border-indigo-500/35'
                             : 'bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700'
@@ -1240,34 +1166,26 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                       <button
                         type="button"
                         onClick={() => setShowScannerModal(true)}
-                        className="px-3 min-h-[44px] py-1.5 bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 border border-sky-500/30 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+                        className="px-3.5 min-h-[44px] py-1.5 bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 border border-sky-500/30 font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                         title="Analizar ticket o foto para completar o agregar a tu mandado"
                       >
                         <HiOutlineCamera className="text-sm" />
                         <span>Escanear</span>
                       </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleOpenCreate(trimmedSearch)}
-                        className="px-3 min-h-[44px] py-1.5 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer"
-                      >
-                        <HiOutlinePlus className="text-sm" />
-                        <span>Producto</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleRenewWeekly}
-                        className="px-3 min-h-[44px] py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 shrink-0 cursor-pointer"
-                        title="Desmarca todos los artículos para iniciar una nueva semana"
-                      >
-                        <HiOutlineRefresh className="text-sm" />
-                        <span>Renovar</span>
-                      </button>
                     </>
                   )}
                 </div>
+
+                {!isFocusMode && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenCreate(trimmedSearch)}
+                    className="px-3.5 min-h-[44px] py-1.5 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <HiOutlinePlus className="text-sm" />
+                    <span>Producto</span>
+                  </button>
+                )}
               </div>
 
               {/* Barra de Filtros y Buscador Inteligente */}
@@ -1275,10 +1193,10 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full">
                   <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800/80 p-1 rounded-xl overflow-x-auto scrollbar-none shrink-0">
                     {[
-                      { key: 'all', short: 'Todos', label: `Todos (${rawQuincenalList.length})` },
+                      { key: 'all', short: `Todos (${rawQuincenalList.length})`, label: `Todos (${rawQuincenalList.length})` },
                       {
                         key: 'pending',
-                        short: `Faltan (${pendingCatalogItems.length})`,
+                        short: `Pendientes (${pendingCatalogItems.length})`,
                         label: `Pendientes (${pendingCatalogItems.length})`,
                       },
                       {
@@ -1289,8 +1207,6 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                             ? `🛒 Mi Lista (${tripPendingItems.length}/${activeTripItems.length})`
                             : '🛒 Mi Lista',
                       },
-                      { key: 'comida', short: 'Comida', label: 'Comida 🍔' },
-                      { key: 'insumos', short: 'Insumos', label: 'Insumos 🛒' },
                     ].map((tab) => (
                       <button
                         key={tab.key}
@@ -2482,7 +2398,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                           No tienes productos pendientes por comprar
                         </p>
                         <p className="font-inter text-xs text-gray-500 dark:text-gray-400">
-                          Cuando desmarques artículos o renueves tu semana aparecerán aquí para armar tu lista.
+                          Cuando desmarques artículos o los marques como agotados aparecerán aquí para armar tu lista.
                         </p>
                       </div>
                     ) : visibleBuilderItems.length === 0 ? (
