@@ -44,6 +44,12 @@ import {
   WeeklyDietPlan,
 } from '@/lib/dietPlan';
 import {
+  EMPTY_MANDADO_TRIP_LIST,
+  MANDADO_TRIP_LIST_STORE_KEY,
+  MandadoTripListState,
+  normalizeMandadoTripList,
+} from '@/lib/mandadoTripList';
+import {
   HiOutlineSearch,
   HiOutlineX,
   HiOutlineDocumentText,
@@ -367,10 +373,15 @@ export default function CommandPalette({
 
   const handleSelectResult = (path: string, item?: SearchResult) => {
     onClose();
+    if (item?.type === 'backup') {
+      navigate(path);
+      return;
+    }
     let cleanTitle = item?.rawTitle || item?.title || '';
     // Strip leading emojis and whitespace
     cleanTitle = cleanTitle.replace(/^[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\s]+/gu, '').trim();
-    const targetUrl = cleanTitle ? `${path}?search=${encodeURIComponent(cleanTitle)}` : path;
+    const joinChar = path.includes('?') ? '&' : '?';
+    const targetUrl = cleanTitle ? `${path}${joinChar}search=${encodeURIComponent(cleanTitle)}` : path;
     navigate(targetUrl);
   };
 
@@ -636,6 +647,7 @@ export default function CommandPalette({
       const moduleShortcuts = [
         { id: 'sys_calendario', title: 'Calendario Maestro 360°', subtitle: 'Agenda unificada de tareas, fechas, plantas y finanzas', path: '/admin/panel/calendario', keywords: ['calendario', 'agenda', '360', 'mes'] },
         { id: 'sys_dieta', title: 'Planificador de Dieta Diaria', subtitle: 'Configura Desayuno, Comida, Cena y Colación por día a partir de tus recetas', path: '/admin/panel/recetas?tab=dieta', keywords: ['dieta', 'menu', 'desayuno', 'comida', 'cena', 'platillos', 'nutricion'] },
+        { id: 'sys_mandado_lista', title: 'Mi Lista de Compra del Mandado', subtitle: 'Arma y filtra tu lista de pendientes antes de ir al supermercado o tienda', path: '/admin/panel/compras?mandado=true', keywords: ['mi lista', 'lista de compras', 'mandado', 'supermercado', 'super', 'pendientes'] },
         { id: 'sys_mandado_scanner', title: 'Escáner de Mandado con Cámara', subtitle: 'Analiza fotos de tickets o lista para completar o agregar mandado', path: '/admin/panel/compras?scan=1', keywords: ['escaner', 'ticket', 'foto', 'camara', 'mandado', 'compras'] },
         { id: 'sys_divisor', title: 'Divisor de Cuentas Grupales', subtitle: 'Cálculo por personas/grupos y envío por WhatsApp', path: '/admin/panel/divisor', keywords: ['divisor', 'cuentas', 'dividir', 'grupos', 'whatsapp'] },
         { id: 'sys_prompts', title: 'Prompts & Variables', subtitle: 'Plantillas dinámicas {{variable}} listas para copiar', path: '/admin/panel/prompts', keywords: ['prompts', 'plantillas', 'variables'] },
@@ -808,13 +820,14 @@ export default function CommandPalette({
 
     try {
       const currentMonthYear = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-      const aiContextData = await fetchWithCache('ai_db_snapshot_v8', async () => {
-        const [exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal] = await Promise.all([
+      const aiContextData = await fetchWithCache('ai_db_snapshot_v9', async () => {
+        const [exp, tsk, dbt, vlt, shp, tripListRaw, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal] = await Promise.all([
           supabase.from('finance_expenses').select('amount, category, concept, created_at').order('created_at', { ascending: false }).limit(25),
           supabase.from('tasks').select('title, description, priority, completed, due_date').order('created_at', { ascending: false }).limit(25),
           supabase.from('debts').select('*').order('created_at', { ascending: false }).limit(40),
           supabase.from('vault_items').select('id, title, category').limit(25),
-          supabase.from('shopping_list').select('name, location, bought, quantity').limit(25),
+          supabase.from('shopping_list').select('id, name, location, bought, quantity, price').limit(120),
+          loadSystemData<MandadoTripListState>(MANDADO_TRIP_LIST_STORE_KEY, EMPTY_MANDADO_TRIP_LIST),
           supabase.from('reminders').select('*').order('created_at', { ascending: false }).limit(25),
           supabase.from('notes').select('title, category, content').order('created_at', { ascending: false }).limit(25),
           supabase.from('creative_projects').select('name, category, status, description').limit(25),
@@ -827,10 +840,15 @@ export default function CommandPalette({
           supabase.from('bookmarks').select('title, url, category').limit(25),
           supabase.from('finance_salary').select('amount').limit(1),
         ]);
-        return { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal };
+        return { exp, tsk, dbt, vlt, shp, tripListRaw, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal };
       }, 3 * 60 * 1000);
 
-      const { exp, tsk, dbt, vlt, shp, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal } = aiContextData;
+      const { exp, tsk, dbt, vlt, shp, tripListRaw, rem, nts, prj, chk, chkLogs, chkProg, rec, dietRaw, plt, bkm, sal } = aiContextData;
+      const normalizedTripList = normalizeMandadoTripList(tripListRaw);
+      const shoppingById = new Map<string, any>((shp.data || []).map((s: any) => [s.id, s]));
+      const activeTripResolved = normalizedTripList.itemIds
+        .map((id) => shoppingById.get(id))
+        .filter(Boolean);
       const normalizedDiet = normalizeWeeklyDietPlan(dietRaw);
       const recipeNameMap = new Map<string, string>((rec.data || []).map((r: any) => [r.id, r.name]));
       const formattedDietLines = DIET_DAYS.map((d) => {
@@ -889,7 +907,10 @@ ${payablesList.map((d: any) => `- [${d.settled ? 'Pagada' : 'Pendiente'}] A: ${d
 ${exp.data?.map(e => `- $${e.amount} [${e.category}] ${e.concept || ''} (${(e as any).date || (e.created_at ? e.created_at.split('T')[0] : 'Base')})`).join('\n') || 'Ninguno'}
 
 🛒 MANDADO Y LISTA DE COMPRAS:
-${shp.data?.map(s => `- [${s.bought ? 'Comprado' : 'Por comprar'}] ${s.name}${s.location ? ` @ ${s.location}` : ''}`).join('\n') || 'Ninguno'}
+${shp.data?.slice(0, 45).map((s: any) => `- [${s.bought ? 'Comprado' : 'Por comprar'}] ${s.name}${s.price !== null && s.price !== undefined ? ` ($${s.price})` : ' (Sin precio)'}${s.location ? ` @ ${s.location}` : ''}`).join('\n') || 'Ninguno'}
+
+🛍️ MI LISTA DE COMPRA ACTIVA (SELECCIONADA PARA IR AL SÚPER${normalizedTripList.label ? ` — ${normalizedTripList.label}` : ''}):
+${activeTripResolved.length > 0 ? activeTripResolved.map((s: any) => `- [${s.bought ? 'Ya comprado' : 'Pendiente en carrito'}] ${s.name}${s.price !== null && s.price !== undefined ? ` (~$${s.price})` : ''}`).join('\n') : 'Sin lista activa armada en este momento'}
 
 📋 CHECKLIST MENSUAL (${currentMonthYear}):
 ${chk.data?.map((c: any) => {

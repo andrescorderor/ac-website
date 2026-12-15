@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/ac-website-icon.svg" alt="Logo" width="100" />
   
-  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.7.0) 🔍✨
+  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.8.0) 🔍✨
   
   **Welcome to my personal ecosystem: a professional portfolio and a custom productivity hub.**  
   Built with UX/UI best practices, premium design, and a focus on mobile-first efficiency.
@@ -16,11 +16,15 @@
 
 ---
 
-## 🚀 Overview (Version 10.7.0)
+## 🚀 Overview (Version 10.8.0)
 
 This repository hosts a dual-purpose platform:
 1. **Professional Portfolio & Organic Acquisition Engine:** An interactive technical CV & automated B2B lead-generation hub featuring programmatic SEO service/location pages, technical guides, static HTML prerendering, interactive diagnostic/estimator/QA tools, a zero-cost guided scope assistant, and IndexNow auto-indexing.
-2. **Personal Panel PWA (v10.7.0):** An executive personal operating system featuring:
+2. **Personal Panel PWA (v10.8.0):** An executive personal operating system featuring:
+   * **Precio Opcional al Tachar Compras y Constructor Pre-Súper `Mi Lista` en Mandado (`MandadoModal.tsx`, `src/lib/mandadoTripList.ts`, `MandadoScannerModal.tsx`, `CommandPalette.tsx` — `v10.8.0`):**
+     * **Registro de Compra sin Precio (Tickets Extraviados o Precio Desconocido):** Al marcar un producto pendiente del mandado como comprado (`Tachar como Comprado`), el monto pasa a ser opcional con botón rápido de 1 toque **`Sin precio`** (y pill restaurable `Último: $X`). Cuando el campo queda vacío, guarda `price: null` sin heredar precios históricos ni insertar gastos ficticios o en `$0` dentro de `finance_expenses` (también soportado en `MandadoScannerModal`).
+     * **Armador Pre-Tienda `🛒 Mi Lista` a partir de Pendientes:** Nuevo sub-modal de 4 partes (`📋 Armar Lista` / `Mi Lista (N)`) y botón directo `+ Lista` / `🛒 En lista` en cada fila pendiente para seleccionar, filtrar por tienda o agotados y etiquetar qué artículos comprarás antes de llegar al establecimiento, persistido multi-dispositivo a `$0 USD` mediante `systemStore` (`mandado_trip_list_v1`) con opción de finalizar/limpiar con `Deshacer`.
+     * **Filtro Directo en Establecimiento y `⚡ Modo Súper`:** Nueva pestaña `🛒 Mi Lista` con resumen de progreso/estimado restante y selector automático `🛒 Mi Lista | Todos` dentro de `⚡ Modo Súper` para enfocarse únicamente en los artículos elegidos para esa salida, además de sincronización en `CommandPalette.tsx` y contexto del Asistente IA.
    * **Asistente IA por Voz $0 USD con Registro Multi-Módulo y Guardado con Deshacer (`CommandPalette.tsx`, `src/lib/voiceInput.ts`, `src/lib/aiActions.ts`, `DashboardLayout.tsx` — `v10.7.0`):**
      * **Captura de Voz Universal sin Costo ($0 USD):** Botón directo `🎙️ Voz IA` en barra móvil, barra superior de escritorio (`Ctrl + Shift + V`), `QuickCaptureModal` y atajo PWA (`/admin/panel?voice=1`). Combina dictado en vivo con Web Speech API (`es-MX`) y respaldo automático multimodal por `MediaRecorder` hacia Gemini Flash Free Tier (0 bytes en Storage) para compatibilidad total en dispositivos móviles y escritorio, más lectura opcional de respuestas (`speechSynthesis`).
      * **Registro Inteligente de Pendientes, Fechas en Calendario y 8 Módulos en una Sola Frase:** Resuelve fechas relativas exactas (*hoy*, *mañana*, *este viernes*, *cada miércoles*) mediante calendario temporal de 14 días e inserta múltiples registros simultáneos en **Calendario 360° / Recordatorios** (únicos o recurrentes con hora), **Pendientes**, **Finanzas**, **Mandado Semanal**, **Compras**, **Deudas**, **Checklist Mensual** y **Notas**.
@@ -263,9 +267,9 @@ The productivity hub is a mobile-optimized private dashboard with 12 specialized
 
 ---
 
-## ✨ Design System & Master UX Specs (v10.7.0)
+## ✨ Design System & Master UX Specs (v10.8.0)
 
-*   🏷️ **Automatic Commit-Based Versioning (`v10.7.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
+*   🏷️ **Automatic Commit-Based Versioning (`v10.8.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
 *   📌 **Sincronización Inteligente de Elementos Fijados:** Los elementos completados o eliminados (tareas terminadas, deudas liquidadas, compras realizadas o registros borrados) se purgan automáticamente de los elementos fijados tanto en Supabase como en la vista de inicio, y la navegación dirige con precisión a sus respectivos módulos sin forzar modales.
 *   📲 **Soporte Apple Web Push en Segundo Plano (iOS / Móvil):** Arquitectura VAPID con suscripción automática del dispositivo y despacho de notificaciones Push diarias a las 08:00 AM para tareas vencidas, riegos de plantas y eventos.
 *   🕒 **Historial de Compras por Producto de Mandado:** Registro y consulta de fechas históricas de compra por cada producto del mandado quincenal e insumos con acceso directo junto a las acciones de editar y eliminar.

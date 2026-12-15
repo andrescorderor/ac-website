@@ -699,7 +699,7 @@ Reglas:
           const prevQtyClean = sanitizePurchaseQuantity(getItemQuantity(existing));
           const qty = sanitizePurchaseQuantity(row.quantity) || prevQtyClean;
           const storeToUse = detectedStore.trim() || getCleanStoreLocation(existing.location);
-          const finalPrice = validPrice ?? existing.price ?? 0;
+          const finalPrice: number | null = validPrice !== null && validPrice > 0 ? validPrice : null;
 
           const updatedLocation = buildMandadoLocation(cat, freq, qty, storeToUse);
           const prevHistory = Array.isArray(existing.purchase_history) ? existing.purchase_history : [];
@@ -753,7 +753,7 @@ Reglas:
           }
           completedCount++;
 
-          if (recordInFinances && finalPrice > 0) {
+          if (recordInFinances && finalPrice !== null && finalPrice > 0) {
             const qtySuffix = qty ? ` (${qty})` : '';
             const expPayload: Record<string, any> = {
               user_id: user.id,
