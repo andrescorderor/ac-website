@@ -516,10 +516,11 @@ Reglas:
       let parsedJson: any = null;
       let lastErr = '';
 
+      assertFreeAiAllowed();
+      recordFreeAiAttempt();
+
       for (const model of models) {
         try {
-          assertFreeAiAllowed();
-          recordFreeAiAttempt();
           const res = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
             {

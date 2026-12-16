@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/ac-website-icon.svg" alt="Logo" width="100" />
   
-  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.8.2) 🔍✨
+  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.8.3) 🔍✨
   
   **Welcome to my personal ecosystem: a professional portfolio and a custom productivity hub.**  
   Built with UX/UI best practices, premium design, and a focus on mobile-first efficiency.
@@ -16,11 +16,12 @@
 
 ---
 
-## 🚀 Overview (Version 10.8.2)
+## 🚀 Overview (Version 10.8.3)
 
 This repository hosts a dual-purpose platform:
 1. **Professional Portfolio & Organic Acquisition Engine:** An interactive technical CV & automated B2B lead-generation hub featuring programmatic SEO service/location pages, technical guides, static HTML prerendering, interactive diagnostic/estimator/QA tools, a zero-cost guided scope assistant, and IndexNow auto-indexing.
-2. **Personal Panel PWA (v10.8.2):** An executive personal operating system featuring:
+2. **Personal Panel PWA (v10.8.3):** An executive personal operating system featuring:
+   * **Detección Dinámica de Modelos Flash Vigentes y Conteo por Consulta (`src/lib/aiFreeGuard.ts` — `v10.8.3`):** Prioriza automáticamente los modelos gratuitos `gemini-*-flash` más recientes descubiertos en la API (ej. `gemini-3.8-flash` / `gemini-2.5-flash`) evitando modelos retirados (`gemini-2.0-flash`) y contabilizando 1 intento por acción del usuario.
    * **Blindaje de Costo $0 USD y Circuito Cortafuegos en Todas las Funciones IA (`src/lib/aiFreeGuard.ts`, `CommandPalette.tsx`, `MandadoScannerModal.tsx` — `v10.8.2`):**
      * **Lista Blanca Estricta de Modelos Gratuitos:** Bloquea cualquier modelo Pro, Ultra o de pago durante el descubrimiento de modelos, permitiendo exclusivamente modelos Flash / Flash-Lite de la capa gratuita (`gemini-2.5-flash-lite`, `gemini-2.5-flash`, `gemini-2.0-flash-lite`, `gemini-2.0-flash`).
      * **Cortafuegos Inmediato ante Cuota / 429 / Facturación:** Si Gemini devuelve `429`, `RESOURCE_EXHAUSTED`, `quota` o `billing`, detiene al instante el envío sin reintentar otros modelos ni versiones de endpoint, activa bloqueo preventivo local (65s por minuto o hasta el día siguiente si es límite diario/billing) y muestra aviso claro en UI.
@@ -273,9 +274,9 @@ The productivity hub is a mobile-optimized private dashboard with 12 specialized
 
 ---
 
-## ✨ Design System & Master UX Specs (v10.8.2)
+## ✨ Design System & Master UX Specs (v10.8.3)
 
-*   🏷️ **Automatic Commit-Based Versioning (`v10.8.2`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
+*   🏷️ **Automatic Commit-Based Versioning (`v10.8.3`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
 *   📌 **Sincronización Inteligente de Elementos Fijados:** Los elementos completados o eliminados (tareas terminadas, deudas liquidadas, compras realizadas o registros borrados) se purgan automáticamente de los elementos fijados tanto en Supabase como en la vista de inicio, y la navegación dirige con precisión a sus respectivos módulos sin forzar modales.
 *   📲 **Soporte Apple Web Push en Segundo Plano (iOS / Móvil):** Arquitectura VAPID con suscripción automática del dispositivo y despacho de notificaciones Push diarias a las 08:00 AM para tareas vencidas, riegos de plantas y eventos.
 *   🕒 **Historial de Compras por Producto de Mandado:** Registro y consulta de fechas históricas de compra por cada producto del mandado quincenal e insumos con acceso directo junto a las acciones de editar y eliminar.

@@ -1030,10 +1030,11 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
         contents: [{ parts: requestParts }],
       };
 
+      assertFreeAiAllowed();
+      recordFreeAiAttempt();
+
       for (const modelName of candidateModels) {
         try {
-          assertFreeAiAllowed();
-          recordFreeAiAttempt();
           const res = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
             {

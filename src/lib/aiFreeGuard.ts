@@ -10,12 +10,11 @@
 export const AI_FREE_DAILY_CAP = 120;
 export const AI_FREE_MINUTE_CAP = 8;
 
-/** Únicos modelos permitidos (capa gratuita Flash / Flash-Lite de Google AI Studio) */
+/** Lista de respaldo solo si falla el descubrimiento en vivo `/v1beta/models` */
 export const STRICT_FREE_TIER_MODELS = [
-  'gemini-2.5-flash-lite',
+  'gemini-3.8-flash',
   'gemini-2.5-flash',
-  'gemini-2.0-flash-lite',
-  'gemini-2.0-flash',
+  'gemini-2.5-flash-lite',
 ] as const;
 
 const BLOCKED_MODEL_KEYWORDS = [
@@ -32,6 +31,8 @@ const BLOCKED_MODEL_KEYWORDS = [
   'lyria',
   'robotics',
   'computer-use',
+  'customtools',
+  'live',
 ];
 
 const STORAGE_KEY = 'ac_ai_free_guard_v1';
@@ -136,23 +137,41 @@ export function resetFreeAiLock(): void {
 export function isStrictFreeTierModel(modelName: string): boolean {
   const clean = modelName.replace(/^models\//, '').toLowerCase().trim();
   if (!clean.startsWith('gemini-')) return false;
+  if (!clean.includes('flash')) return false;
   if (BLOCKED_MODEL_KEYWORDS.some((kw) => clean.includes(kw))) return false;
-  return (STRICT_FREE_TIER_MODELS as readonly string[]).includes(clean);
+  return true;
+}
+
+function scoreFreeFlashModel(name: string): number {
+  const lower = name.toLowerCase();
+  const verMatch = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
+  const major = verMatch ? Number(verMatch[1]) : 0;
+  const minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
+  let score = major * 100 + minor * 10;
+  if (!lower.includes('preview') && !lower.includes('exp')) score += 5;
+  if (!lower.includes('lite')) score += 2;
+  if (lower.includes('-latest')) score += 1;
+  return score;
 }
 
 /**
- * Filtra y ordena exclusivamente modelos gratuitos Flash/Flash-Lite.
- * Nunca incluye modelos Pro, experimentales ni de pago.
+ * Filtra y ordena exclusivamente modelos gratuitos Flash/Flash-Lite vigentes
+ * descubiertos en la cuenta (del más reciente al anterior).
+ * Nunca incluye modelos Pro, Ultra ni de pago.
  */
 export function resolveFreeTierModels(discoveredModels: string[]): string[] {
-  const cleanDiscovered = discoveredModels
-    .map((m) => m.replace(/^models\//, '').trim())
-    .filter(isStrictFreeTierModel);
+  const cleanDiscovered = Array.from(
+    new Set(
+      discoveredModels
+        .map((m) => m.replace(/^models\//, '').trim())
+        .filter(isStrictFreeTierModel)
+    )
+  ).sort((a, b) => scoreFreeFlashModel(b) - scoreFreeFlashModel(a));
 
-  const prioritized = STRICT_FREE_TIER_MODELS.filter(
-    (m) => cleanDiscovered.length === 0 || cleanDiscovered.includes(m)
-  );
-  return Array.from(new Set([...prioritized, ...STRICT_FREE_TIER_MODELS]));
+  if (cleanDiscovered.length > 0) {
+    return cleanDiscovered.slice(0, 5);
+  }
+  return [...STRICT_FREE_TIER_MODELS];
 }
 
 export function getFreeAiStatus() {
