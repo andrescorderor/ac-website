@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HiX, HiOutlineCamera, HiOutlineCheckCircle, HiOutlineMicrophone } from 'react-icons/hi';
+import { HiX, HiOutlineCamera, HiOutlineCheckCircle } from 'react-icons/hi';
 import { supabase } from '@/lib/supabase';
 import { invalidateCache } from '@/lib/cache';
 import { useToast } from '@/components/common/ToastContext';
@@ -298,10 +298,9 @@ export default function QuickCaptureModal({
                             onOpenVoiceAssistant();
                           }}
                           className="px-3 min-h-[40px] py-1.5 rounded-xl bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-syne text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all"
-                          title="Dictar pendientes, fechas o gastos con tu voz"
+                          title="Abrir Asistente IA por texto"
                         >
-                          <HiOutlineMicrophone className="text-sm" />
-                          <span>Dictar con IA</span>
+                          <span>✨ Asistente IA</span>
                         </button>
                       )}
                       <button

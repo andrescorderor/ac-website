@@ -16,12 +16,7 @@ import {
   parseAiActionsFromResponse,
   undoExecutedAiAction,
 } from '@/lib/aiActions';
-import {
-  ActiveVoiceSession,
-  speakAssistantReply,
-  startVoiceCapture,
-  stopAssistantSpeech,
-} from '@/lib/voiceInput';
+import { stopAssistantSpeech } from '@/lib/voiceInput';
 import {
   AiFreeGuardError,
   assertFreeAiAllowed,
@@ -82,9 +77,6 @@ import {
   HiOutlineExternalLink,
   HiOutlineDatabase,
   HiOutlineMicrophone,
-  HiOutlineStop,
-  HiOutlineVolumeUp,
-  HiOutlineVolumeOff,
   HiOutlineReply,
 } from 'react-icons/hi';
 import { FaDumbbell } from 'react-icons/fa';
@@ -313,9 +305,6 @@ export default function CommandPalette({
   const [autoSaveVoice, setAutoSaveVoice] = useState<boolean>(() =>
     readBoolPref('ac_ai_autosave_voice_v1', true)
   );
-  const [speakReplies, setSpeakReplies] = useState<boolean>(() =>
-    readBoolPref('ac_ai_speak_reply_v1', false)
-  );
   const [guardStatus, setGuardStatus] = useState(() => getFreeAiStatus());
 
   useEffect(() => {
@@ -325,13 +314,6 @@ export default function CommandPalette({
     return () => window.removeEventListener('ac_ai_guard_changed', syncGuard);
   }, [isOpen]);
 
-  // Live Voice Dictation State
-  const [isListening, setIsListening] = useState(false);
-  const [voiceEngineMode, setVoiceEngineMode] = useState<'speech_api' | 'audio_recorder'>('speech_api');
-  const [liveTranscript, setLiveTranscript] = useState('');
-  const [listeningSec, setListeningSec] = useState(0);
-
-  const voiceSessionRef = useRef<ActiveVoiceSession | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const aiInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -339,7 +321,7 @@ export default function CommandPalette({
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  // Focus input, sync mode, and clean up voice when modal opens or closes
+  // Focus input and sync mode when modal opens
   useEffect(() => {
     if (isOpen) {
       setMode(initialMode);
@@ -349,30 +331,13 @@ export default function CommandPalette({
       if (initialMode === 'search') {
         setTimeout(() => inputRef.current?.focus(), 80);
         searchAll('');
-      } else if (!autoStartVoice) {
+      } else {
         setTimeout(() => aiInputRef.current?.focus(), 80);
       }
     } else {
-      voiceSessionRef.current?.cancel();
-      voiceSessionRef.current = null;
-      setIsListening(false);
-      setLiveTranscript('');
-      setListeningSec(0);
       stopAssistantSpeech();
     }
   }, [isOpen, initialMode]);
-
-  // Listening timer counter
-  useEffect(() => {
-    if (!isListening) {
-      setListeningSec(0);
-      return undefined;
-    }
-    const interval = window.setInterval(() => {
-      setListeningSec((s) => s + 1);
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [isListening]);
 
   // Debounced search
   useEffect(() => {
@@ -717,15 +682,6 @@ export default function CommandPalette({
     setAutoSaveVoice((prev) => {
       const next = !prev;
       writeBoolPref('ac_ai_autosave_voice_v1', next);
-      return next;
-    });
-  };
-
-  const toggleSpeakReplies = () => {
-    setSpeakReplies((prev) => {
-      const next = !prev;
-      writeBoolPref('ac_ai_speak_reply_v1', next);
-      if (!next) stopAssistantSpeech();
       return next;
     });
   };
@@ -1114,10 +1070,6 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
         },
       ]);
 
-      if (speakReplies && cleanText) {
-        speakAssistantReply(cleanText);
-      }
-
       if (shouldAutoExecute) {
         const executedReceipts: { idx: number; receipt: ExecutedActionReceipt; summary: string }[] = [];
         for (let idx = 0; idx < parsedActions.length; idx++) {
@@ -1180,95 +1132,12 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
     await submitToAssistant({ text: aiPrompt, fromVoice: false });
   };
 
-  const handleStartVoiceDictation = async () => {
-    if (isListening) {
-      voiceSessionRef.current?.stopAndSubmit();
-      return;
-    }
-    if (aiThinking) return;
-
-    const currentKey = getActiveApiKey();
-    if (!currentKey) {
-      setMode('ai');
-      setShowKeyConfig(true);
-      toast.info('Configura primero tu llave gratuita de Gemini API.');
-      return;
-    }
-
-    try {
-      assertFreeAiAllowed();
-    } catch (guardErr: any) {
-      setMode('ai');
-      toast.error(guardErr?.message || 'Límite gratuito de IA alcanzado ($0 USD).');
-      return;
-    }
-
-    stopAssistantSpeech();
-    setMode('ai');
-    setLiveTranscript('');
-    setIsListening(true);
-
-    try {
-      const session = await startVoiceCapture({
-        onModeResolved: (resolvedMode) => {
-          setVoiceEngineMode(resolvedMode);
-        },
-        onInterimText: (text) => {
-          setLiveTranscript(text);
-        },
-        onComplete: (result) => {
-          voiceSessionRef.current = null;
-          setIsListening(false);
-          setLiveTranscript('');
-
-          if (result.kind === 'text' && result.transcript.trim()) {
-            void submitToAssistant({ text: result.transcript.trim(), fromVoice: true });
-          } else if (result.kind === 'audio' && result.base64) {
-            void submitToAssistant({
-              audio: {
-                base64: result.base64,
-                mimeType: result.mimeType,
-                durationSec: result.durationSec,
-              },
-              fromVoice: true,
-            });
-          } else {
-            toast.info('No se detectó voz. Toca el micrófono e intenta de nuevo.');
-          }
-        },
-        onError: (msg) => {
-          voiceSessionRef.current = null;
-          setIsListening(false);
-          setLiveTranscript('');
-          toast.error(msg);
-        },
-      });
-      voiceSessionRef.current = session;
-    } catch (err: any) {
-      voiceSessionRef.current = null;
-      setIsListening(false);
-      setLiveTranscript('');
-      toast.error(err?.message || 'No fue posible iniciar el micrófono.');
-    }
-  };
-
-  const handleCancelVoiceDictation = () => {
-    voiceSessionRef.current?.cancel();
-    voiceSessionRef.current = null;
-    setIsListening(false);
-    setLiveTranscript('');
-  };
-
-  // Auto-start voice when opened specifically from a global Voice button
+  // Focus text input when opened directly in AI mode
   useEffect(() => {
     if (isOpen && autoStartVoice) {
       onAutoVoiceConsumed?.();
-      if (getActiveApiKey()) {
-        void handleStartVoiceDictation();
-      } else {
-        setMode('ai');
-        setShowKeyConfig(true);
-      }
+      setMode('ai');
+      setTimeout(() => aiInputRef.current?.focus(), 80);
     }
   }, [isOpen, autoStartVoice]);
 
@@ -1324,7 +1193,6 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                   <button
                     type="button"
                     onClick={() => {
-                      handleCancelVoiceDictation();
                       setMode('search');
                     }}
                     className={`flex items-center gap-2 px-3.5 min-h-[38px] py-1.5 rounded-xl text-xs font-syne font-bold uppercase tracking-wider transition-all cursor-pointer ${
@@ -1338,7 +1206,10 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setMode('ai')}
+                    onClick={() => {
+                      setMode('ai');
+                      setTimeout(() => aiInputRef.current?.focus(), 80);
+                    }}
                     className={`flex items-center gap-2 px-3.5 min-h-[38px] py-1.5 rounded-xl text-xs font-syne font-bold uppercase tracking-wider transition-all cursor-pointer ${
                       mode === 'ai'
                         ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md'
@@ -1346,7 +1217,7 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                     }`}
                   >
                     <HiSparkles className="text-sm text-amber-300 animate-pulse" />
-                    <span>Asistente Voz &amp; IA</span>
+                    <span>Asistente IA</span>
                   </button>
                 </div>
 
@@ -1371,7 +1242,7 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                         onClick={toggleAutoSaveVoice}
                         title={
                           autoSaveVoice
-                            ? 'Guardado automático activo: los registros dictados se guardan al instante con opción de Deshacer'
+                            ? 'Guardado automático activo: los registros solicitados se guardan al instante con opción de Deshacer'
                             : 'Guardado manual: el asistente pedirá confirmación antes de guardar cada registro'
                         }
                         className={`px-2.5 min-h-[38px] rounded-xl font-syne text-[10px] font-bold uppercase tracking-wider border transition-all cursor-pointer flex items-center gap-1 ${
@@ -1381,20 +1252,6 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                         }`}
                       >
                         <span>{autoSaveVoice ? '⚡ Auto-guardar' : '✋ Confirmar'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={toggleSpeakReplies}
-                        title={speakReplies ? 'Silenciar respuesta hablada' : 'Activar lectura por voz de respuestas ($0 USD)'}
-                        aria-label="Alternar respuesta hablada"
-                        className={`min-w-[38px] min-h-[38px] p-2 rounded-xl transition-all flex items-center justify-center cursor-pointer ${
-                          speakReplies
-                            ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
-                            : 'text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800'
-                        }`}
-                      >
-                        {speakReplies ? <HiOutlineVolumeUp className="text-base" /> : <HiOutlineVolumeOff className="text-base" />}
                       </button>
 
                       <button
@@ -1588,26 +1445,12 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                 <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-none min-h-[220px]">
                   {aiChat.length === 0 ? (
                     <div className="py-6 sm:py-8 text-center space-y-4">
-                      <button
-                        type="button"
-                        disabled={aiThinking}
-                        onClick={handleStartVoiceDictation}
-                        className={`mx-auto px-6 min-h-[56px] py-3.5 rounded-2xl font-dm-sans font-bold text-sm sm:text-base flex items-center justify-center gap-3 shadow-lg transition-all active:scale-95 cursor-pointer ${
-                          isListening
-                            ? 'bg-rose-600 hover:bg-rose-700 text-white ring-4 ring-rose-500/25'
-                            : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-indigo-500/25'
-                        }`}
-                      >
-                        <HiOutlineMicrophone className={`text-xl ${isListening ? 'animate-pulse' : ''}`} />
-                        <span>{isListening ? 'Escuchando... Toca para enviar' : 'Toca para dictar con tu voz'}</span>
-                      </button>
-
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <p className="font-dm-sans font-bold text-base text-gray-900 dark:text-gray-100">
-                          Registra pendientes, fechas en calendario y gastos hablando
+                          Consulta tu panel o registra pendientes y fechas por texto
                         </p>
                         <p className="font-inter text-xs text-gray-400 dark:text-gray-500 max-w-md mx-auto leading-relaxed">
-                          Dile con naturalidad qué agendar o anotar (incluso varias cosas en una sola frase). 100% sin costo usando el micrófono de tu dispositivo y Gemini Flash.
+                          Escribe con naturalidad cualquier consulta sobre tus datos o pide agendar y registrar elementos (100% gratis con Gemini Flash).
                         </p>
                       </div>
 
@@ -1647,7 +1490,7 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                           {msg.role === 'assistant' && (
                             <div className="flex items-center gap-1.5 text-[10px] font-syne font-bold uppercase tracking-widest text-indigo-500 dark:text-indigo-400 px-1">
                               <HiSparkles className="text-xs" />
-                              <span>Asistente Voz &amp; IA</span>
+                              <span>Asistente IA</span>
                             </div>
                           )}
                           <div
@@ -1775,75 +1618,17 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                   <div ref={chatEndRef} />
                 </div>
 
-                {/* Live Voice Listening Bar */}
-                {isListening && (
-                  <div className="px-4 py-3 bg-rose-50/90 dark:bg-rose-950/40 border-t border-rose-200/70 dark:border-rose-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
-                    <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
-                      <span className="relative flex size-3 mt-1 sm:mt-0 shrink-0">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-                        <span className="relative inline-flex rounded-full size-3 bg-rose-600" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-rose-600 dark:text-rose-300">
-                            {voiceEngineMode === 'audio_recorder' ? 'Grabando audio para IA' : 'Escuchando en vivo'} ·{' '}
-                            {String(Math.floor(listeningSec / 60)).padStart(2, '0')}:
-                            {String(listeningSec % 60).padStart(2, '0')}
-                          </span>
-                        </div>
-                        <p className="font-inter text-xs sm:text-sm text-gray-800 dark:text-gray-100 truncate">
-                          {liveTranscript ||
-                            'Habla ahora... di qué pendiente, fecha en calendario o gasto registrar'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0 justify-end">
-                      <button
-                        type="button"
-                        onClick={handleCancelVoiceDictation}
-                        className="px-3.5 min-h-[44px] py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 font-syne text-[10px] font-bold uppercase tracking-wider cursor-pointer"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => voiceSessionRef.current?.stopAndSubmit()}
-                        className="px-4 min-h-[44px] py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-syne text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm cursor-pointer"
-                      >
-                        <HiOutlineStop className="text-sm" />
-                        <span>Detener y Enviar</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Chat Input + Microphone Trigger */}
+                {/* Chat Input */}
                 <form
                   onSubmit={handleAskAI}
                   className="p-3 border-t border-gray-100 dark:border-gray-800 flex items-center gap-2 bg-gray-50/50 dark:bg-gray-900/50 shrink-0"
                 >
-                  <button
-                    type="button"
-                    disabled={aiThinking}
-                    onClick={handleStartVoiceDictation}
-                    title={isListening ? 'Detener y enviar comando de voz' : 'Dictar registro o consulta por voz ($0 USD)'}
-                    aria-label={isListening ? 'Detener dictado' : 'Iniciar dictado por voz'}
-                    className={`min-w-[46px] min-h-[46px] p-2.5 rounded-xl transition-all flex items-center justify-center shrink-0 cursor-pointer shadow-xs ${
-                      isListening
-                        ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse'
-                        : 'bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30'
-                    }`}
-                  >
-                    {isListening ? <HiOutlineStop className="text-lg" /> : <HiOutlineMicrophone className="text-lg" />}
-                  </button>
-
                   <input
                     ref={aiInputRef}
                     type="text"
                     value={aiPrompt}
                     onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="Dicta con 🎙️ o escribe qué agendar o registrar..."
+                    placeholder="Escribe tu consulta o qué agendar / registrar..."
                     className="flex-1 px-4 min-h-[46px] py-2.5 bg-white dark:bg-gray-950 border border-gray-200/60 dark:border-gray-800 rounded-xl outline-none font-inter text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400 transition-all"
                   />
                   {aiChat.length > 0 && (
@@ -1894,8 +1679,8 @@ ${bkm.data?.map(b => `- ${b.title}: ${b.url}`).join('\n') || 'Ninguno'}
                 </>
               ) : (
                 <div className="flex items-center justify-between w-full">
-                  <span>Asistente por Voz &amp; Texto (Gemini Flash · $0 USD)</span>
-                  <span className="hidden sm:inline">Ctrl+Shift+V para voz · ESC cerrar</span>
+                  <span>Asistente IA por Texto (Gemini Flash · $0 USD)</span>
+                  <span className="hidden sm:inline">Enter para enviar · ESC cerrar</span>
                 </div>
               )}
             </div>

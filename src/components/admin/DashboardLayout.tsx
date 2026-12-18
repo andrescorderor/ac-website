@@ -46,7 +46,6 @@ import {
   HiOutlineGlobe,
   HiOutlineChevronDoubleLeft,
   HiOutlineChevronDoubleRight,
-  HiOutlineMicrophone,
 } from 'react-icons/hi';
 import { FaDumbbell } from 'react-icons/fa';
 
@@ -224,7 +223,7 @@ function DashboardLayoutContent() {
 
   const openVoiceAssistant = () => {
     setPaletteInitialMode('ai');
-    setAutoStartVoice(true);
+    setAutoStartVoice(false);
     setIsSearchOpen(true);
   };
   const mainRef = useRef<HTMLDivElement>(null);
@@ -595,7 +594,7 @@ function DashboardLayoutContent() {
             }`}
           >
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.8.3
+              VERSIÓN v10.8.4
             </span>
           </div>
         </div>
@@ -632,10 +631,10 @@ function DashboardLayoutContent() {
               type="button"
               onClick={openVoiceAssistant}
               className="min-w-[44px] min-h-[44px] p-2 bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/35 text-indigo-600 dark:text-indigo-300 rounded-xl transition-transform active:scale-95 flex items-center justify-center cursor-pointer"
-              title="Dictar pendientes o fechas por voz a la IA"
-              aria-label="Asistente por voz IA"
+              title="Abrir Asistente IA"
+              aria-label="Abrir Asistente IA"
             >
-              <HiOutlineMicrophone className="text-lg" />
+              <HiOutlineSparkles className="text-lg" />
             </button>
 
             <button
@@ -795,7 +794,7 @@ function DashboardLayoutContent() {
 
           <div className="text-center select-none pt-1.5">
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.8.3
+              VERSIÓN v10.8.4
             </span>
           </div>
         </div>
@@ -840,10 +839,10 @@ function DashboardLayoutContent() {
               type="button"
               onClick={openVoiceAssistant}
               className="flex items-center gap-2 px-3.5 min-h-[44px] py-2 bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/35 text-indigo-700 dark:text-indigo-300 rounded-xl text-xs font-semibold active:scale-[0.98] transition-all cursor-pointer"
-              title="Dictar registros por voz a la IA (Ctrl + Shift + V)"
+              title="Abrir Asistente IA por texto"
             >
-              <HiOutlineMicrophone className="text-base" />
-              <span>Voz IA</span>
+              <HiOutlineSparkles className="text-base" />
+              <span>Asistente IA</span>
             </button>
 
             <button
