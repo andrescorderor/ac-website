@@ -18,6 +18,7 @@ import {
 } from 'react-icons/hi';
 import { MdOutlineCircle } from 'react-icons/md';
 import { useToast } from '@/components/common/ToastContext';
+import { WorkspaceHeader } from '@/components/admin/ui/WorkspacePrimitives';
 import { togglePinItem, isItemPinned } from '@/lib/pinned';
 import { useSearchParams } from 'react-router-dom';
 import AutoFormattedText from '@/components/common/AutoFormattedText';
@@ -987,40 +988,35 @@ export default function Pendientes() {
 
   return (
     <div className="space-y-4 sm:space-y-6 pb-8">
-      {/* Compact Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-dm-sans text-2xl sm:text-3xl font-bold tracking-tight text-[var(--black)] dark:text-white">
-            Tablero de <span className="text-gradient">Pendientes</span>
-          </h1>
-          <p className="hidden sm:block font-inter mt-1 text-[var(--dark-gray)] dark:text-gray-400 font-light text-xs">
-            Organiza tus áreas en columnas ordenadas por prioridad, etiquetas y notas.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <WorkspaceHeader
+        eyebrow="Ejecución Diaria"
+        title="Tablero de Pendientes"
+        description="Organiza tus áreas en columnas ordenadas por prioridad, etiquetas y notas."
+        actions={
+          <>
           <button
             type="button"
             onClick={() => {
               setNewAreaName('');
               setShowAreaModal(true);
             }}
-            className="px-3.5 min-h-[44px] py-2 bg-white dark:bg-[#111827] text-gray-800 dark:text-gray-100 border border-gray-200/80 dark:border-white/10 font-syne text-xs font-bold uppercase tracking-wider rounded-2xl hover:border-[var(--vibrant-sky-blue)] transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            className="px-3.5 min-h-[44px] py-2 bg-white dark:bg-[#111827] text-gray-800 dark:text-gray-100 border border-gray-200/80 dark:border-white/10 font-dm-sans text-sm font-semibold rounded-xl hover:border-[#315efb] transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <HiOutlinePlus className="text-base text-[var(--vibrant-sky-blue)]" />
+            <HiOutlinePlus className="text-base text-[#315efb] dark:text-[#8ba3ff]" />
             <span>Área</span>
           </button>
 
           <button
             type="button"
             onClick={() => openCreateModal()}
-            className="flex-1 sm:flex-initial px-4 sm:px-5 min-h-[44px] py-2 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-2xl hover:opacity-90 active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+            className="flex-1 sm:flex-initial px-4 sm:px-5 min-h-[44px] py-2 bg-[#315efb] hover:bg-[#254edb] text-white font-dm-sans text-sm font-semibold rounded-xl active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
           >
             <HiOutlinePlus className="text-base" />
             <span>Nueva Tarea</span>
           </button>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {/* Unified Compact Toolbar: Search + Filters Button + View Switcher */}
       <div className="space-y-3">

@@ -18,6 +18,7 @@ import {
 } from 'react-icons/hi';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '@/components/common/ToastContext';
+import { WorkspaceHeader } from '@/components/admin/ui/WorkspacePrimitives';
 import CustomSelect from '@/components/common/CustomSelect';
 import CustomDatePicker from '@/components/common/CustomDatePicker';
 import MandadoModal from '@/components/admin/MandadoModal';
@@ -598,17 +599,12 @@ export default function Finanzas() {
   return (
     <div className="space-y-5 sm:space-y-8 pb-8 max-w-7xl mx-auto">
       {/* ═══ Header ═══ */}
-      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
-        <div>
-          <h1 className="font-dm-sans text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 dark:text-white">
-            Control de <span className="text-gradient">Finanzas</span>
-          </h1>
-          <p className="hidden sm:block font-inter mt-1 text-gray-500 dark:text-gray-400 text-xs">
-            Presupuesto, base fija de servicios y mandado quincenal.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <WorkspaceHeader
+        eyebrow="Finanzas Personales"
+        title="Control de Finanzas"
+        description="Presupuesto, base fija de servicios y mandado quincenal."
+        actions={
+          <>
           <button
             type="button"
             onClick={() => {
@@ -622,7 +618,7 @@ export default function Finanzas() {
               });
               setShowAddModal(true);
             }}
-            className="cursor-pointer flex items-center justify-center gap-1.5 px-4 py-2 bg-black dark:bg-white text-white dark:text-black rounded-xl font-syne text-xs font-bold uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shadow-sm min-h-[44px]"
+            className="cursor-pointer flex items-center justify-center gap-1.5 px-4 py-2 bg-[#315efb] hover:bg-[#254edb] text-white rounded-xl font-dm-sans text-sm font-semibold active:scale-95 transition-all shadow-sm min-h-[44px]"
           >
             <HiOutlinePlus className="text-base" />
             <span>Gasto</span>
@@ -631,7 +627,7 @@ export default function Finanzas() {
           <button
             type="button"
             onClick={() => setShowMandadoModal(true)}
-            className="cursor-pointer flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white dark:bg-[#111827] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-gray-200/80 dark:border-white/10 text-emerald-700 dark:text-emerald-300 rounded-xl font-syne text-xs font-bold uppercase tracking-wider transition-all shadow-xs min-h-[44px]"
+            className="cursor-pointer flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white dark:bg-[#111827] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-gray-200/80 dark:border-white/10 text-emerald-700 dark:text-emerald-300 rounded-xl font-dm-sans text-sm font-semibold transition-all shadow-xs min-h-[44px]"
             title="Abrir lista de Mandado Semanal y Modo Súper"
           >
             <span>🥗 Mandado</span>
@@ -672,8 +668,9 @@ export default function Finanzas() {
             </div>
             {savingSalary && <span className="text-[10px] font-syne text-gray-400 animate-pulse">...</span>}
           </div>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {/* ═══ BARRA DE CONTROL DE PERÍODO (MES & QUINCENA) ═══ */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-white dark:bg-[#111827] p-3 sm:p-4 rounded-3xl border border-gray-200/80 dark:border-white/[0.09] shadow-xs">

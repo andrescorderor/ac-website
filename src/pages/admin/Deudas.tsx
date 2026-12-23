@@ -18,6 +18,7 @@ import {
   HiOutlineScale
 } from 'react-icons/hi';
 import { useToast } from '@/components/common/ToastContext';
+import { WorkspaceHeader } from '@/components/admin/ui/WorkspacePrimitives';
 import { togglePinItem, isItemPinned } from '@/lib/pinned';
 import { moveToTrash } from '@/lib/trash';
 import { useSearchParams } from 'react-router-dom';
@@ -426,28 +427,21 @@ export default function Deudas() {
   return (
     <div className="space-y-5 sm:space-y-8 pb-8 max-w-7xl mx-auto">
       {/* ═══ Header ═══ */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-        <div>
-          <h1 className="font-dm-sans text-2xl sm:text-3xl font-bold tracking-tight text-[var(--black)] dark:text-white">
-            Deudas y <span className="text-gradient">Cobros</span>
-          </h1>
-          <p className="hidden sm:block font-inter mt-1 text-[var(--dark-gray)] dark:text-gray-400 font-light text-xs">
-            Control integral de cuentas por cobrar (te deben) y deudas por pagar (debes a otros).
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Botón Nueva Deuda */}
+      <WorkspaceHeader
+        eyebrow="Control Financiero"
+        title="Deudas y Cobros"
+        description="Control integral de cuentas por cobrar (te deben) y deudas por pagar (debes a otros)."
+        actions={
           <button
             type="button"
             onClick={() => handleOpenAddModal()}
-            className="w-full sm:w-auto px-5 py-2.5 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-2xl hover:opacity-90 active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2 shrink-0 min-h-[44px] cursor-pointer"
+            className="w-full sm:w-auto px-5 py-2.5 bg-[#315efb] hover:bg-[#254edb] text-white font-dm-sans text-sm font-semibold rounded-xl active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2 shrink-0 min-h-[44px] cursor-pointer"
           >
             <HiOutlinePlus className="text-lg shrink-0" />
             <span>Nuevo Registro</span>
           </button>
-        </div>
-      </header>
+        }
+      />
 
       {/* ═══ Tarjetas de Métricas y Balance Neto (2+1 en móvil, 3 en sm+) ═══ */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">

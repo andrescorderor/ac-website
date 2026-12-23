@@ -14,6 +14,7 @@ import {
   HiX,
 } from 'react-icons/hi';
 import { useToast } from '@/components/common/ToastContext';
+import { WorkspaceHeader } from '@/components/admin/ui/WorkspacePrimitives';
 import { togglePinItem, isItemPinned } from '@/lib/pinned';
 import { moveToTrash } from '@/lib/trash';
 
@@ -300,46 +301,53 @@ const TATTOO_IDEAS_LIST = [
 
   return (
     <div className="space-y-5 sm:space-y-8 pb-8">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-        <div className="flex-1">
-          <h1 className="font-dm-sans text-2xl sm:text-3xl font-bold tracking-tight text-[var(--black)] dark:text-white">
-            Notas <span className="text-gradient">Importantes</span>
-          </h1>
-          <p className="hidden sm:block font-inter mt-1 text-[var(--dark-gray)] dark:text-gray-400 font-light text-xs">
-            Guarda apuntes con formato, listas de viñetas y enlaces de referencia.
-          </p>
-        </div>
+      <WorkspaceHeader
+        eyebrow="Conocimiento Personal"
+        title="Notas Importantes"
+        description="Guarda apuntes con formato, listas de viñetas y enlaces de referencia."
+        actions={
+          <>
+            <div className="relative flex-1 min-w-[180px] sm:w-60">
+              <input
+                type="text"
+                placeholder="Buscar en notas..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                aria-label="Buscar en notas"
+                className="w-full pl-10 pr-10 min-h-[44px] py-2 bg-white dark:bg-[#111827] border border-gray-200/80 dark:border-white/10 rounded-xl outline-none focus:border-[#315efb] font-inter text-sm shadow-xs transition-all text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500"
+              />
+              <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-lg pointer-events-none" />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer"
+                >
+                  <HiX className="text-base" />
+                </button>
+              )}
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[180px] sm:w-60">
-            <input
-              type="text"
-              placeholder="Buscar en notas..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 min-h-[44px] py-2 bg-white dark:bg-[#111827] border border-gray-200/80 dark:border-white/10 rounded-2xl outline-none focus:border-[var(--vibrant-sky-blue)] font-inter text-sm shadow-xs transition-all text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500"
-            />
-            <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-lg pointer-events-none" />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (showAddForm) {
-                handleCancelForm();
-              } else {
-                setEditingNoteId(null);
-                setNewNote({ title: '', content: '', url: '', category: 'General' });
-                setShowAddForm(true);
-              }
-            }}
-            className="px-4 sm:px-5 min-h-[44px] py-2 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-2xl hover:opacity-90 active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer shrink-0"
-          >
-            <HiOutlinePlus className="text-lg" />
-            <span>{showAddForm ? 'Cerrar' : 'Nueva Nota'}</span>
-          </button>
-        </div>
-      </header>
+            <button
+              type="button"
+              onClick={() => {
+                if (showAddForm) {
+                  handleCancelForm();
+                } else {
+                  setEditingNoteId(null);
+                  setNewNote({ title: '', content: '', url: '', category: 'General' });
+                  setShowAddForm(true);
+                }
+              }}
+              className="px-4 sm:px-5 min-h-[44px] py-2 bg-[#315efb] hover:bg-[#254edb] text-white font-dm-sans text-sm font-semibold rounded-xl active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer shrink-0"
+            >
+              <HiOutlinePlus className="text-lg" />
+              <span>{showAddForm ? 'Cerrar' : 'Nueva Nota'}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Category Pills */}
       <div className="flex flex-wrap items-center gap-2">

@@ -594,7 +594,7 @@ function DashboardLayoutContent() {
             }`}
           >
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.9.0
+              VERSIÓN v11.0.0
             </span>
           </div>
         </div>
@@ -794,7 +794,7 @@ function DashboardLayoutContent() {
 
           <div className="text-center select-none pt-1.5">
             <span className="font-mono text-[10px] font-medium tracking-wider text-[#737b89] dark:text-[#9ca3af] block">
-              VERSIÓN v10.9.0
+              VERSIÓN v11.0.0
             </span>
           </div>
         </div>

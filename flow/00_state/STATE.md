@@ -2,10 +2,10 @@
 
 - **Proyecto:** `ac-website` (Portafolio/CV Público + Panel Personal PWA)
 - **Tipo:** `internal` (Uso personal — `$0 USD` por defecto)
-- **Versión en rama de trabajo:** `v10.9.0` (`feat/icm-audit-v2`, lista para revisión antes de mergear a `development`/`production`)
-- **Rama de trabajo activa:** `feat/icm-audit-v2` (creada desde `development`, sin push a `production`)
+- **Versión actual en producción:** `v11.0.0` (desplegada en `development` y `production`)
+- **Rama de trabajo activa:** `development`
 - **Ramas del repo:** `development` → `production` (Netlify CI/CD)
-- **Fase Actual ICM:** `04_qa_security` (Bloques A/B/C/D móviles y de higiene aplicados en `feat/icm-audit-v2`; build verificado)
+- **Fase Actual ICM:** `05_release_ops` (`WorkspacePrimitives` aplicado en 10 módulos principales incluyendo `Finanzas`, `Pendientes`, `Deudas`, `Notas`, `Prompts`, más Mandado bottom-sheets móviles)
 - **Última actualización:** `2026-12-22`
 
 ## 1. Superficies Activas (`project.manifest.json`)
