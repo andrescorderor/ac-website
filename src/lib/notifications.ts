@@ -86,8 +86,6 @@ export async function registerPushSubscription(): Promise<boolean> {
 
         if (error) {
           console.warn('⚠️ No se pudo guardar la suscripción push en Supabase:', error.message);
-        } else {
-          console.log('✅ Suscripción Web Push sincronizada en Supabase para iOS / Móvil.');
         }
       }
       return true;

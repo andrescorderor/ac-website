@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "projectName": "ac-website",
+  "clientOrOwner": "Andrés Cordero (Uso Personal · Portafolio/CV + Panel Personal PWA)",
+  "projectType": "internal",
+  "repositoryMode": "overlay-single-repo",
+  "topologyPreset": "single-web",
+  "supportedPresets": [
+    "single-web",
+    "two-webs",
+    "single-mobile",
+    "two-mobiles",
+    "web-and-mobile",
+    "full-ecosystem"
+  ],
+  "surfaces": [
+    {
+      "id": "web",
+      "name": "Web Pública / Portafolio CV + Panel Personal PWA",
+      "path": ".",
+      "kind": "web-pwa",
+      "stack": "React 18 + Vite 5 + TypeScript + Tailwind CSS + Framer Motion + Supabase + vite-plugin-pwa",
+      "entryRoutes": {
+        "public": "/",
+        "admin": "/admin/panel"
+      },
+      "version": "10.8.4"
+    }
+  ],
+  "sharedPackages": [],
+  "dataAndInfra": {
+    "database": "Supabase (PostgreSQL Free Tier)",
+    "auth": "Supabase Auth",
+    "hostingWeb": "Netlify Free Tier (branches: development -> production)",
+    "aiProvider": "Google Gemini Flash Free Tier (aiFreeGuard.ts circuit breaker, $0 USD)",
+    "mobileStores": []
+  },
+  "externalSiblingRepos": [
+    {
+      "name": "propuesta-saas-panel",
+      "url": "https://github.com/andrescorderor/propuesta-saas-panel",
+      "notes": "Propuesta comercial/técnica aislada (GitHub Pages)"
+    }
+  ]
+}

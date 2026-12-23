@@ -14,6 +14,7 @@ import { useToast } from '@/components/common/ToastContext';
 import { useAccessibleModal } from '@/components/common/modals/Modal';
 import { loadSystemData, saveSystemData } from '@/lib/systemStore';
 import { invalidateCache } from '@/lib/cache';
+import { WorkspaceHeader, FilterToolbar, EmptyState } from '@/components/admin/ui/WorkspacePrimitives';
 
 export interface PromptTemplate {
   id: string;
@@ -200,75 +201,81 @@ export default function Prompts() {
   }
 
   return (
-    <div className="space-y-5 sm:space-y-7 pb-8">
-      {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-        <div>
-          <h1 className="font-dm-sans text-2xl sm:text-3xl font-bold tracking-tight text-[var(--black)] dark:text-white">
-            Prompts & <span className="text-gradient">Variables</span>
-          </h1>
-          <p className="hidden sm:block font-inter mt-1 text-[var(--dark-gray)] dark:text-gray-400 font-light text-xs">
-            Plantillas reutilizables con campos dinámicos <code className="text-xs">{'{{variable}}'}</code> listos para copiar.
-          </p>
+    <div className="space-y-5 sm:space-y-6 pb-8">
+      <WorkspaceHeader
+        eyebrow="Biblioteca IA"
+        title="Prompts & Variables"
+        description="Plantillas reutilizables con campos dinámicos listos para copiar en un toque."
+        actions={
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="px-4 sm:px-5 min-h-[44px] py-2 bg-[#315efb] hover:bg-[#254edb] text-white font-dm-sans text-sm font-semibold rounded-xl active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <HiOutlinePlus className="text-lg" />
+            <span>Nueva Plantilla</span>
+          </button>
+        }
+      />
+
+      <FilterToolbar count={`${filteredPrompts.length} de ${prompts.length}`}>
+        <div className="relative flex-1 min-w-[200px] sm:max-w-md w-full">
+          <input
+            type="text"
+            placeholder="Buscar plantilla o variable..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            aria-label="Buscar plantilla o variable"
+            className="w-full pl-10 pr-10 min-h-[44px] py-2 bg-gray-50 dark:bg-[#101216] border border-gray-200/80 dark:border-white/10 rounded-xl outline-none focus:border-[#315efb] font-inter text-sm text-gray-900 dark:text-white placeholder-gray-400"
+          />
+          <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 size-5 pointer-events-none" />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              aria-label="Limpiar búsqueda"
+              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer"
+            >
+              <HiX className="text-base" />
+            </button>
+          )}
         </div>
-
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="px-4 sm:px-5 min-h-[44px] py-2 bg-black dark:bg-white text-white dark:text-black font-syne text-xs font-bold uppercase tracking-wider rounded-2xl hover:opacity-90 active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <HiOutlinePlus className="text-lg" />
-          <span>Nueva Plantilla</span>
-        </button>
-      </header>
-
-      {/* Search */}
-      <div className="relative max-w-md w-full">
-        <input
-          type="text"
-          placeholder="Buscar plantilla o variable..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full pl-10 pr-4 min-h-[44px] py-2 bg-white dark:bg-[#111827] border border-gray-200/80 dark:border-white/10 rounded-2xl outline-none focus:border-[var(--vibrant-sky-blue)] font-inter text-sm text-gray-900 dark:text-white placeholder-gray-400 shadow-xs"
-        />
-        <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 size-5 pointer-events-none" />
-      </div>
+      </FilterToolbar>
 
       {/* Main Split */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Templates List */}
         <div className="space-y-3 min-w-0">
           {filteredPrompts.length === 0 ? (
-            <div className="bg-white dark:bg-[#111827] border border-gray-200/80 dark:border-white/[0.09] rounded-3xl p-8 text-center space-y-3 shadow-xs">
-              {prompts.length === 0 ? (
-                <>
-                  <p className="font-dm-sans font-bold text-gray-700 dark:text-gray-200">
-                    Aún no tienes plantillas
-                  </p>
+            prompts.length === 0 ? (
+              <EmptyState
+                title="Aún no tienes plantillas"
+                detail="Crea tu primera plantilla reutilizable con variables dinámicas."
+                action={
                   <button
                     type="button"
                     onClick={openCreateModal}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] py-2 bg-black dark:bg-white text-white dark:text-black rounded-2xl text-xs font-syne font-bold uppercase tracking-wider cursor-pointer hover:opacity-90 transition-all"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] py-2 bg-[#315efb] hover:bg-[#254edb] text-white rounded-xl text-sm font-semibold cursor-pointer transition-all"
                   >
                     <HiOutlinePlus className="text-base" />
                     <span>Crear Primera Plantilla</span>
                   </button>
-                </>
-              ) : (
-                <>
+                }
+              />
+            ) : (
+              <div className="surface-card p-6 text-center space-y-2">
                   <p className="font-dm-sans font-bold text-gray-700 dark:text-gray-200">
                     Sin coincidencias
                   </p>
                   <button
                     type="button"
                     onClick={() => setSearchTerm('')}
-                    className="min-h-[44px] px-3 text-xs font-syne font-bold uppercase text-[var(--vibrant-sky-blue)] cursor-pointer"
+                    className="min-h-[44px] px-3 text-xs font-syne font-bold uppercase text-[#315efb] dark:text-[#8ba3ff] cursor-pointer"
                   >
                     Limpiar búsqueda
                   </button>
-                </>
-              )}
-            </div>
+              </div>
+            )
           ) : (
             filteredPrompts.map((p) => {
               const isSelected = activePrompt?.id === p.id;

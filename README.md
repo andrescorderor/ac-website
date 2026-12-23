@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/ac-website-icon.svg" alt="Logo" width="100" />
   
-  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.8.4) 🔍✨
+  # Andrés Cordero - Professional Portfolio & Personal Panel PWA (v10.9.0) 🔍✨
   
   **Welcome to my personal ecosystem: a professional portfolio and a custom productivity hub.**  
   Built with UX/UI best practices, premium design, and a focus on mobile-first efficiency.
@@ -16,11 +16,15 @@
 
 ---
 
-## 🚀 Overview (Version 10.8.4)
+## 🚀 Overview (Version 10.9.0)
 
 This repository hosts a dual-purpose platform:
 1. **Professional Portfolio & Organic Acquisition Engine:** An interactive technical CV & automated B2B lead-generation hub featuring programmatic SEO service/location pages, technical guides, static HTML prerendering, interactive diagnostic/estimator/QA tools, a zero-cost guided scope assistant, and IndexNow auto-indexing.
-2. **Personal Panel PWA (v10.8.4):** An executive personal operating system featuring:
+2. **Personal Panel PWA (v10.9.0):** An executive personal operating system featuring:
+   * **Adopción ICM + Refactor Modular y Ergonomía Móvil (`feat/icm-audit-v2` — `v10.9.0`):**
+     * **Capa ICM Overlay (`AGENTS.md`, `project.manifest.json`, `flow/`, `.agents/skills/`):** Estructura agnóstica de IDE sin mover código fuente, con CI adaptado a `[development, production]`, cabecera `X-Frame-Options: DENY` en Netlify y limpieza de código muerto (`voiceInput.ts`).
+     * **Modularización Mobile-First de Mandado (`src/components/admin/mandado/`):** Extracción de los 4 sub-modales (`MandadoHistoryModal`, `MandadoBuyModal`, `MandadoStockModal`, `MandadoTripBuilderModal`) en formato **bottom-sheet móvil** con `env(safe-area-inset-bottom)`, `inputMode="decimal"`, botones `≥ 44px` y reducción de `MandadoModal.tsx` en más de **600 líneas**.
+     * **Pulido `WorkspacePrimitives` & Móvil:** Ajustes táctiles y scroll con snap en `admin-workspace.css`, migración de `Prompts.tsx` a `WorkspaceHeader` / `FilterToolbar` / `EmptyState` y escape adicional de atributos `href` en `RichTextEditor.tsx`.
    * **Asistente IA Enfocado en Texto (`CommandPalette.tsx`, `DashboardLayout.tsx`, `QuickCaptureModal.tsx` — `v10.8.4`):** Se retiran los controles de dictado por micrófono y lectura por voz del asistente, dejando una experiencia directa y limpia para consultas y registros por texto con protección `$0 USD`.
    * **Detección Dinámica de Modelos Flash Vigentes y Conteo por Consulta (`src/lib/aiFreeGuard.ts` — `v10.8.3`):** Prioriza automáticamente los modelos gratuitos `gemini-*-flash` más recientes descubiertos en la API (ej. `gemini-3.8-flash` / `gemini-2.5-flash`) evitando modelos retirados (`gemini-2.0-flash`) y contabilizando 1 intento por acción del usuario.
    * **Blindaje de Costo $0 USD y Circuito Cortafuegos en Todas las Funciones IA (`src/lib/aiFreeGuard.ts`, `CommandPalette.tsx`, `MandadoScannerModal.tsx` — `v10.8.2`):**
@@ -275,9 +279,9 @@ The productivity hub is a mobile-optimized private dashboard with 12 specialized
 
 ---
 
-## ✨ Design System & Master UX Specs (v10.8.4)
+## ✨ Design System & Master UX Specs (v10.9.0)
 
-*   🏷️ **Automatic Commit-Based Versioning (`v10.8.4`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
+*   🏷️ **Automatic Commit-Based Versioning (`v10.9.0`):** Live versioning indicator displayed seamlessly in desktop and mobile sidebars.
 *   📌 **Sincronización Inteligente de Elementos Fijados:** Los elementos completados o eliminados (tareas terminadas, deudas liquidadas, compras realizadas o registros borrados) se purgan automáticamente de los elementos fijados tanto en Supabase como en la vista de inicio, y la navegación dirige con precisión a sus respectivos módulos sin forzar modales.
 *   📲 **Soporte Apple Web Push en Segundo Plano (iOS / Móvil):** Arquitectura VAPID con suscripción automática del dispositivo y despacho de notificaciones Push diarias a las 08:00 AM para tareas vencidas, riegos de plantas y eventos.
 *   🕒 **Historial de Compras por Producto de Mandado:** Registro y consulta de fechas históricas de compra por cada producto del mandado quincenal e insumos con acceso directo junto a las acciones de editar y eliminar.

@@ -1,0 +1,5 @@
+# Windsurf Rules — Uanify Software Blueprint
+
+1. Usa `AGENTS.md` como catálogo raíz; revisa `project.manifest.json` y `flow/00_state/STATE.md` antes de proponer cambios.
+2. Carga bajo demanda la skill aplicable desde `.agents/skills/*/SKILL.md` (Arquitectura, UI/UX Anti-Slop, Mobile, Seguridad OWASP/RLS, QA/Testing o Handoff).
+3. Verifica siempre compilación, tipos y pruebas antes de dar una tarea por terminada y actualiza `flow/00_state/STATE.md` al cerrar bloques relevantes.

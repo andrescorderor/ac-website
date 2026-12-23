@@ -14,13 +14,16 @@ import {
   HiOutlineCamera,
   HiOutlineExclamation,
   HiOutlineClipboardList,
-  HiOutlineCheck,
   HiX,
 } from 'react-icons/hi';
 import { MdOutlineCircle } from 'react-icons/md';
 import { useToast } from '@/components/common/ToastContext';
 import CustomSelect from '@/components/common/CustomSelect';
 import MandadoScannerModal from '@/components/admin/MandadoScannerModal';
+import MandadoHistoryModal from '@/components/admin/mandado/MandadoHistoryModal';
+import MandadoBuyModal from '@/components/admin/mandado/MandadoBuyModal';
+import MandadoStockModal from '@/components/admin/mandado/MandadoStockModal';
+import MandadoTripBuilderModal from '@/components/admin/mandado/MandadoTripBuilderModal';
 import { useAccessibleModal } from '@/components/common/modals/Modal';
 import { loadSystemData, saveSystemData } from '@/lib/systemStore';
 import {
@@ -1565,7 +1568,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                         <button
                           type="button"
                           onClick={() => setHistoryModalItem(item)}
-                          className="min-w-[38px] min-h-[38px] p-2 text-gray-400 hover:text-sky-500 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] p-2 text-gray-400 hover:text-sky-500 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
                           title="Ver historial de compras"
                           aria-label={`Ver historial de ${item.name}`}
                         >
@@ -1575,7 +1578,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(item)}
-                          className="min-w-[38px] min-h-[38px] p-2 text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] p-2 text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
                           title="Editar producto"
                           aria-label={`Editar ${item.name}`}
                         >
@@ -1585,7 +1588,7 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
                         <button
                           type="button"
                           onClick={() => deleteItem(item.id)}
-                          className="min-w-[38px] min-h-[38px] p-2 text-red-500 dark:text-red-400 bg-red-500/10 dark:bg-red-500/20 hover:bg-red-500/20 dark:hover:bg-red-500/35 border border-red-500/20 dark:border-red-500/30 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] p-2 text-red-500 dark:text-red-400 bg-red-500/10 dark:bg-red-500/20 hover:bg-red-500/20 dark:hover:bg-red-500/35 border border-red-500/20 dark:border-red-500/30 rounded-xl transition-all shrink-0 flex items-center justify-center cursor-pointer"
                           title="Eliminar del mandado"
                           aria-label={`Eliminar ${item.name}`}
                         >
@@ -1869,664 +1872,55 @@ export default function MandadoModal({ isOpen, onClose }: MandadoModalProps) {
           </AnimatePresence>
 
 
-          {/* ═══ SUB-MODAL: HISTORIAL DE COMPRA ═══ */}
-          <AnimatePresence>
-            {historyModalItem && (
-              <div
-                className="fixed inset-0 z-[100000] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md cursor-pointer"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setHistoryModalItem(null);
-                }}
-              >
-                <motion.div
-                  onClick={(e) => e.stopPropagation()}
-                  initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                  className="bg-white dark:bg-gray-900 rounded-3xl p-6 sm:p-8 max-h-[85vh] overflow-y-auto max-w-md w-full border border-gray-100 dark:border-gray-800 shadow-2xl space-y-6 my-auto cursor-default"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-2.5 bg-sky-50 dark:bg-sky-950/50 text-sky-500 rounded-2xl shrink-0">
-                        <HiOutlineClock className="text-xl" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="font-dm-sans text-xl font-bold text-gray-900 dark:text-white leading-tight">
-                          Historial de Compra
-                        </h3>
-                        <p className="font-inter text-xs text-gray-400 truncate">{historyModalItem.name}</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setHistoryModalItem(null)}
-                      aria-label="Cerrar historial"
-                      className="min-w-[40px] min-h-[40px] p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all cursor-pointer flex items-center justify-center"
-                    >
-                      <HiX className="text-lg" />
-                    </button>
-                  </div>
+          <MandadoHistoryModal
+            item={historyModalItem}
+            onClose={() => setHistoryModalItem(null)}
+            getItemCategory={getItemCategory}
+            getItemType={getItemType}
+          />
 
-                  <div className="space-y-4">
-                    <div className="p-4 bg-gray-50 dark:bg-gray-800/60 rounded-2xl border border-gray-100 dark:border-gray-700/60 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-syne font-bold uppercase tracking-wider text-gray-400">
-                          Estado Actual:
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-syne text-[10px] font-bold uppercase tracking-wider ${
-                            historyModalItem.bought
-                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300'
-                              : 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300'
-                          }`}
-                        >
-                          {historyModalItem.bought ? '✓ Comprado' : '⏳ Pendiente'}
-                        </span>
-                      </div>
+          <MandadoBuyModal
+            item={buyingItem}
+            spentAmount={spentAmount}
+            spentQuantity={spentQuantity}
+            onChangeAmount={setSpentAmount}
+            onChangeQuantity={setSpentQuantity}
+            onClose={() => setBuyingItem(null)}
+            onSubmit={handleConfirmPurchase}
+            getItemQuantity={getItemQuantity}
+          />
 
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-syne font-bold uppercase tracking-wider text-gray-400">
-                          Categoría & Tipo:
-                        </span>
-                        <span className="font-dm-sans font-medium text-gray-700 dark:text-gray-200">
-                          {getItemCategory(historyModalItem) === 'comida' ? '🍔 Comida' : '🛒 Insumos'} •{' '}
-                          {getItemType(historyModalItem) === 'semanal' ? '🥗 Semanal' : '📦 Hasta Agotar'}
-                        </span>
-                      </div>
+          <MandadoStockModal
+            item={stockItem}
+            stockValue={stockValue}
+            onChangeStock={setStockValue}
+            onClose={() => setStockItem(null)}
+            onSubmit={handleConfirmStock}
+          />
 
-                      {historyModalItem.price !== null && (
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-syne font-bold uppercase tracking-wider text-gray-400">
-                            Precio Registrado:
-                          </span>
-                          <span className="font-dm-sans font-bold text-gray-900 dark:text-white">
-                            ${historyModalItem.price.toLocaleString()}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-2">
-                      <h4 className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500">
-                        Fechas Registradas (
-                        {(() => {
-                          const historyList: string[] = [];
-                          if (Array.isArray(historyModalItem.purchase_history)) {
-                            historyList.push(...historyModalItem.purchase_history);
-                          }
-                          if (historyModalItem.updated_at && !historyList.includes(historyModalItem.updated_at)) {
-                            historyList.push(historyModalItem.updated_at);
-                          }
-                          if (historyModalItem.created_at && !historyList.includes(historyModalItem.created_at)) {
-                            historyList.push(historyModalItem.created_at);
-                          }
-                          return historyList.length;
-                        })()}
-                        )
-                      </h4>
-
-                      {(() => {
-                        const historyList: string[] = [];
-                        if (Array.isArray(historyModalItem.purchase_history)) {
-                          historyList.push(...historyModalItem.purchase_history);
-                        }
-                        if (historyModalItem.updated_at && !historyList.includes(historyModalItem.updated_at)) {
-                          historyList.push(historyModalItem.updated_at);
-                        }
-                        if (historyModalItem.created_at && !historyList.includes(historyModalItem.created_at)) {
-                          historyList.push(historyModalItem.created_at);
-                        }
-
-                        const sorted = historyList
-                          .filter(Boolean)
-                          .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
-
-                        if (sorted.length === 0) {
-                          return (
-                            <div className="p-4 text-center text-xs text-gray-400 font-inter bg-gray-50 dark:bg-gray-800/40 rounded-2xl">
-                              Aún no se registran fechas de compra para este producto.
-                            </div>
-                          );
-                        }
-
-                        return (
-                          <div className="space-y-2 max-h-56 overflow-y-auto pr-1 scrollbar-thin">
-                            {sorted.map((dateStr, idx) => {
-                              const dateObj = new Date(dateStr);
-                              const formattedDate = !isNaN(dateObj.getTime())
-                                ? dateObj.toLocaleDateString('es-MX', {
-                                    weekday: 'short',
-                                    day: 'numeric',
-                                    month: 'short',
-                                    year: 'numeric',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })
-                                : dateStr;
-
-                              return (
-                                <div
-                                  key={idx}
-                                  className="flex items-center justify-between p-3 bg-white dark:bg-gray-800/80 rounded-xl border border-gray-100 dark:border-gray-700/60 shadow-2xs"
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                                    <span className="font-dm-sans text-xs font-medium text-gray-800 dark:text-gray-200 truncate capitalize">
-                                      {formattedDate}
-                                    </span>
-                                  </div>
-                                  {idx === 0 && (
-                                    <span className="px-2 py-0.5 rounded-full text-[8px] font-syne font-bold uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
-                                      Última compra
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end pt-2 border-t border-gray-100 dark:border-gray-800">
-                    <button
-                      type="button"
-                      onClick={() => setHistoryModalItem(null)}
-                      className="w-full min-h-[44px] py-3 bg-black dark:bg-white text-white dark:text-black rounded-xl font-syne text-xs font-bold uppercase tracking-wider transition-all hover:scale-105 active:scale-95 text-center shadow-md cursor-pointer"
-                    >
-                      Entendido
-                    </button>
-                  </div>
-                </motion.div>
-              </div>
-            )}
-          </AnimatePresence>
-
-
-          {/* ═══ MODAL: TACHAR COMPRA EN TIENDA (MODO SÚPER) ═══ */}
-          <AnimatePresence>
-            {buyingItem && (
-              <div
-                className="fixed inset-0 z-[100001] flex items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-md cursor-pointer"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setBuyingItem(null);
-                }}
-              >
-                <motion.div
-                  onClick={(e) => e.stopPropagation()}
-                  initial={{ opacity: 0, scale: 0.92, y: 30 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.92, y: 30 }}
-                  className="bg-white dark:bg-gray-900 rounded-[2rem] sm:rounded-[2.5rem] p-5 sm:p-8 max-h-[90vh] overflow-y-auto max-w-md w-full border border-gray-100 dark:border-gray-800 shadow-2xl space-y-5 my-auto cursor-default"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-2xl shrink-0">
-                        <HiOutlineCheckCircle className="text-2xl" />
-                      </div>
-                      <div className="min-w-0">
-                        <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 block">
-                          Tachar como Comprado
-                        </span>
-                        <h3 className="font-dm-sans text-xl sm:text-2xl font-bold text-gray-900 dark:text-white leading-tight truncate">
-                          {buyingItem.name}
-                        </h3>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setBuyingItem(null)}
-                      aria-label="Cerrar confirmación de compra"
-                      className="min-w-[40px] min-h-[40px] p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all shrink-0 cursor-pointer flex items-center justify-center"
-                    >
-                      <HiX className="text-xl" />
-                    </button>
-                  </div>
-
-                  <form onSubmit={handleConfirmPurchase} className="space-y-4">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">
-                          ¿Cuánto estás gastando? ($ opcional)
-                        </label>
-                        {buyingItem.price !== null && (
-                          <button
-                            type="button"
-                            onClick={() => setSpentAmount(String(buyingItem.price))}
-                            className="min-h-[28px] px-2 py-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-gray-500 dark:text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400 font-inter text-[10px] font-semibold transition-all cursor-pointer"
-                            title="Usar último precio registrado"
-                          >
-                            Último: ${buyingItem.price}
-                          </button>
-                        )}
-                      </div>
-                      <div className="relative">
-                        <span className="absolute left-4 top-1/2 -translate-y-1/2 font-dm-sans font-bold text-lg text-gray-400 pointer-events-none">
-                          $
-                        </span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          autoFocus
-                          placeholder="Vacío si no tienes el precio"
-                          value={spentAmount}
-                          onChange={(e) => setSpentAmount(e.target.value)}
-                          className="w-full pl-9 pr-28 min-h-[48px] py-3 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none font-dm-sans text-base sm:text-lg font-bold text-gray-900 dark:text-white placeholder:font-inter placeholder:font-normal placeholder:text-xs placeholder-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
-                        />
-                        {spentAmount !== '' && (
-                          <button
-                            type="button"
-                            onClick={() => setSpentAmount('')}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] px-2.5 py-1 rounded-xl bg-gray-200/80 hover:bg-gray-300/80 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 font-syne text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer"
-                            title="Dejar sin precio cuando no conservas el ticket"
-                          >
-                            Sin precio
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">
-                        ¿Cuánto compraste?
-                        {sanitizePurchaseQuantity(getItemQuantity(buyingItem))
-                          ? ` (tenías ${sanitizePurchaseQuantity(getItemQuantity(buyingItem))})`
-                          : ''}
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="1 kg, 2 paquetes, 500g, 1 litro..."
-                        value={spentQuantity}
-                        onChange={(e) => setSpentQuantity(e.target.value)}
-                        className="w-full px-4 min-h-[48px] py-3 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none font-inter text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500 transition-all"
-                      />
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {['1 pza', '2 pzas', '1 kg', '1/2 kg', '1 paq', '2 paq', '1 litro'].map((chip) => (
-                          <button
-                            key={chip}
-                            type="button"
-                            onClick={() => setSpentQuantity(chip)}
-                            className="min-h-[36px] px-3 py-1 bg-gray-100 dark:bg-gray-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-600 dark:hover:text-emerald-400 text-gray-600 dark:text-gray-300 rounded-xl font-syne text-[10px] font-bold transition-all border border-gray-200/50 dark:border-gray-700/50 cursor-pointer"
-                          >
-                            {chip}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setBuyingItem(null)}
-                        className="w-full sm:w-auto min-h-[48px] px-5 py-3 text-xs font-syne font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl transition-all text-center order-2 sm:order-1 cursor-pointer"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="submit"
-                        className="flex-1 min-h-[48px] px-6 py-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-2xl shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 order-1 sm:order-2 cursor-pointer"
-                      >
-                        <HiOutlineCheckCircle className="text-xl" />
-                        <span>Confirmar Compra</span>
-                      </button>
-                    </div>
-                  </form>
-                </motion.div>
-              </div>
-            )}
-          </AnimatePresence>
-
-
-          {/* ═══ MODAL: STOCK ACTUAL AL DESMARCAR ═══ */}
-          <AnimatePresence>
-            {stockItem && (
-              <div
-                className="fixed inset-0 z-[100001] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-md cursor-pointer"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setStockItem(null);
-                }}
-              >
-                <motion.form
-                  onSubmit={handleConfirmStock}
-                  onClick={(e) => e.stopPropagation()}
-                  initial={{ opacity: 0, scale: 0.94, y: 20 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.94, y: 20 }}
-                  className="bg-white dark:bg-gray-900 rounded-[2rem] max-h-[90vh] max-w-md w-full border border-gray-100 dark:border-gray-800 shadow-2xl flex flex-col overflow-hidden cursor-default"
-                >
-                  <div className="shrink-0 flex items-center justify-between p-5 sm:p-6 border-b border-gray-100 dark:border-gray-800">
-                    <div className="min-w-0">
-                      <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400 block">
-                        Volver a pendientes
-                      </span>
-                      <h3 className="font-dm-sans text-xl font-bold text-gray-900 dark:text-white truncate">
-                        {stockItem.name}
-                      </h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setStockItem(null)}
-                      aria-label="Cerrar captura de stock"
-                      className="cursor-pointer min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 shrink-0"
-                    >
-                      <HiX className="text-xl" />
-                    </button>
-                  </div>
-                  <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-3">
-                    <label className="font-syne text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 block">
-                      ¿Cuánto tienes actualmente?
-                    </label>
-                    <input
-                      type="text"
-                      autoFocus
-                      placeholder="1, 2 litros, medio paquete..."
-                      value={stockValue}
-                      onChange={(e) => setStockValue(e.target.value)}
-                      className="w-full px-4 py-3 min-h-[48px] bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-2xl outline-none font-inter text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      {['0', '1', '2', '3', 'Poco'].map((chip) => (
-                        <button
-                          key={chip}
-                          type="button"
-                          onClick={() => setStockValue(chip)}
-                          className="cursor-pointer min-h-[40px] px-3.5 bg-gray-100 dark:bg-gray-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-gray-600 dark:text-gray-300 rounded-xl font-syne text-xs font-bold border border-gray-200/50 dark:border-gray-700/50"
-                        >
-                          {chip}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="shrink-0 flex gap-3 p-5 sm:p-6 border-t border-gray-100 dark:border-gray-800">
-                    <button
-                      type="button"
-                      onClick={() => setStockItem(null)}
-                      className="cursor-pointer min-h-[48px] px-5 text-xs font-syne font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      className="cursor-pointer flex-1 min-h-[48px] bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-2xl"
-                    >
-                      Guardar
-                    </button>
-                  </div>
-                </motion.form>
-              </div>
-            )}
-          </AnimatePresence>
-
-          {/* ═══ SUB-MODAL DE 4 PARTES: ARMAR LISTA DE COMPRA (PRE-SÚPER) ═══ */}
-          <AnimatePresence>
-            {showTripBuilder && (
-              <div
-                className="fixed inset-0 z-[100001] flex items-center justify-center p-3 sm:p-6 bg-black/70 backdrop-blur-md cursor-pointer"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setShowTripBuilder(false);
-                }}
-              >
-                <motion.div
-                  onClick={(e) => e.stopPropagation()}
-                  initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                  className="bg-white dark:bg-gray-900 rounded-[1.75rem] sm:rounded-[2rem] max-h-[90vh] max-w-2xl w-full border border-gray-100 dark:border-gray-800 shadow-2xl flex flex-col overflow-hidden cursor-default"
-                >
-                  {/* 2. Cabecera fija */}
-                  <div className="shrink-0 flex items-center justify-between gap-3 p-4 sm:p-6 border-b border-gray-100 dark:border-gray-800">
-                    <div className="min-w-0">
-                      <span className="font-syne text-[10px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 block">
-                        Preparar compra antes de ir a tienda
-                      </span>
-                      <h3 className="font-dm-sans text-lg sm:text-xl font-bold text-gray-900 dark:text-white truncate">
-                        🛒 Armar Lista de Compra
-                      </h3>
-                      <p className="font-inter text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">
-                        Selecciona de tus {pendingCatalogItems.length} pendientes lo que sí comprarás en esta vuelta.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowTripBuilder(false)}
-                      aria-label="Cerrar constructor de lista de compra"
-                      className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 shrink-0 cursor-pointer"
-                    >
-                      <HiX className="text-xl" />
-                    </button>
-                  </div>
-
-                  {/* 3. Cuerpo central scrollable */}
-                  <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-3.5 overscroll-contain">
-                    {/* Etiqueta opcional de tienda / salida */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <input
-                        type="text"
-                        placeholder="Tienda o nota opcional (Walmart, Costco, Súper...)"
-                        value={draftTripLabel}
-                        onChange={(e) => setDraftTripLabel(e.target.value)}
-                        className="w-full px-4 min-h-[44px] py-2 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-xs sm:text-sm font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
-                      />
-
-                      <div className="relative">
-                        <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-base pointer-events-none" />
-                        <input
-                          type="text"
-                          placeholder="Filtrar productos pendientes..."
-                          value={builderSearch}
-                          onChange={(e) => setBuilderSearch(e.target.value)}
-                          className="w-full pl-10 pr-10 min-h-[44px] py-2 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl outline-none text-xs sm:text-sm font-inter text-gray-900 dark:text-white placeholder-gray-400 focus:border-emerald-500"
-                        />
-                        {builderSearch && (
-                          <button
-                            type="button"
-                            onClick={() => setBuilderSearch('')}
-                            aria-label="Limpiar búsqueda de pendientes"
-                            className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer"
-                          >
-                            <HiX className="text-sm" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Chips de filtro rápido por agotados / tiendas + seleccionar visibles */}
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 scrollbar-none">
-                        <button
-                          type="button"
-                          onClick={() => setBuilderFilter('all')}
-                          className={`min-h-[38px] px-3 py-1.5 rounded-xl font-syne text-[10px] font-bold uppercase tracking-wider shrink-0 transition-all cursor-pointer border ${
-                            builderFilter === 'all'
-                              ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
-                              : 'bg-gray-100 dark:bg-gray-800 border-gray-200/70 dark:border-gray-700 text-gray-600 dark:text-gray-300'
-                          }`}
-                        >
-                          Todos ({pendingCatalogItems.length})
-                        </button>
-
-                        {pendingStoresSummary.agotadosCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setBuilderFilter('__agotado__')}
-                            className={`min-h-[38px] px-3 py-1.5 rounded-xl font-syne text-[10px] font-bold uppercase tracking-wider shrink-0 transition-all cursor-pointer border ${
-                              builderFilter === '__agotado__'
-                                ? 'bg-amber-500 border-amber-500 text-white shadow-xs'
-                                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200/70 dark:border-amber-800/60 text-amber-700 dark:text-amber-300'
-                            }`}
-                          >
-                            ⚠️ Agotados ({pendingStoresSummary.agotadosCount})
-                          </button>
-                        )}
-
-                        {pendingStoresSummary.stores.map((s) => (
-                          <button
-                            key={s.store}
-                            type="button"
-                            onClick={() => {
-                              setBuilderFilter(s.store);
-                              if (!draftTripLabel.trim()) setDraftTripLabel(s.store);
-                            }}
-                            className={`min-h-[38px] px-3 py-1.5 rounded-xl font-syne text-[10px] font-bold uppercase tracking-wider shrink-0 transition-all cursor-pointer border ${
-                              normalizeMandadoText(builderFilter) === normalizeMandadoText(s.store)
-                                ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
-                                : 'bg-gray-100 dark:bg-gray-800 border-gray-200/70 dark:border-gray-700 text-gray-600 dark:text-gray-300'
-                            }`}
-                          >
-                            📍 {s.store} ({s.count})
-                          </button>
-                        ))}
-                      </div>
-
-                      {visibleBuilderItems.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={toggleSelectAllVisibleInBuilder}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-syne text-[10px] font-bold uppercase tracking-wider shrink-0 transition-all cursor-pointer"
-                        >
-                          {allVisibleSelected ? 'Quitar visibles' : `Marcar visibles (${visibleBuilderItems.length})`}
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Listado de pendientes seleccionables */}
-                    {pendingCatalogItems.length === 0 ? (
-                      <div className="p-6 text-center rounded-2xl bg-gray-50 dark:bg-gray-800/50 space-y-1.5">
-                        <p className="font-dm-sans font-bold text-sm text-gray-800 dark:text-gray-200">
-                          No tienes productos pendientes por comprar
-                        </p>
-                        <p className="font-inter text-xs text-gray-500 dark:text-gray-400">
-                          Cuando desmarques artículos o los marques como agotados aparecerán aquí para armar tu lista.
-                        </p>
-                      </div>
-                    ) : visibleBuilderItems.length === 0 ? (
-                      <div className="p-6 text-center rounded-2xl bg-gray-50 dark:bg-gray-800/50 space-y-2">
-                        <p className="font-dm-sans font-bold text-sm text-gray-800 dark:text-gray-200">
-                          Sin pendientes que coincidan con este filtro
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBuilderSearch('');
-                            setBuilderFilter('all');
-                          }}
-                          className="min-h-[40px] px-4 py-1.5 rounded-xl bg-gray-200/80 dark:bg-gray-700 text-gray-800 dark:text-white font-syne text-[10px] font-bold uppercase tracking-wider cursor-pointer"
-                        >
-                          Ver todos los pendientes
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {visibleBuilderItems.map((item) => {
-                          const selected = draftSet.has(item.id);
-                          const qty = getItemQuantity(item);
-                          const exhausted = isExhaustedStockQuantity(qty);
-                          const store = getCleanStoreLocation(item.location);
-
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => toggleDraftTripId(item.id)}
-                              className={`w-full min-h-[54px] p-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
-                                selected
-                                  ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-500/60 dark:border-emerald-500/50 shadow-xs'
-                                  : 'bg-white dark:bg-gray-800/80 border-gray-100 dark:border-gray-700/80 hover:border-emerald-300 dark:hover:border-emerald-700'
-                              }`}
-                            >
-                              <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <span
-                                  className={`size-6 rounded-lg flex items-center justify-center shrink-0 border transition-all ${
-                                    selected
-                                      ? 'bg-emerald-600 border-emerald-600 text-white'
-                                      : 'bg-gray-50 dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-transparent'
-                                  }`}
-                                >
-                                  <HiOutlineCheck className="text-sm" />
-                                </span>
-
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-dm-sans font-bold text-sm text-gray-900 dark:text-white truncate">
-                                      {item.name}
-                                    </span>
-                                    {qty && (
-                                      <span
-                                        className={`px-2 py-0.5 rounded-full text-[9px] font-syne font-bold uppercase tracking-wider shrink-0 ${
-                                          exhausted
-                                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
-                                            : 'bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300'
-                                        }`}
-                                      >
-                                        {exhausted ? '⚠️ Agotado' : `Tengo: ${qty}`}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {store && (
-                                    <span className="font-inter text-[11px] text-gray-500 dark:text-gray-400 block truncate mt-0.5">
-                                      📍 {store}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {item.price !== null && (
-                                <span className="font-syne font-bold text-xs text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700/80 px-2.5 py-1 rounded-xl shrink-0">
-                                  ${item.price.toLocaleString()}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 4. Pie fijo */}
-                  <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:p-6 border-t border-gray-100 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-900/60">
-                    <div className="flex items-center justify-between sm:justify-start gap-2.5 text-xs font-inter text-gray-600 dark:text-gray-300">
-                      <span>
-                        <strong className="font-dm-sans text-sm text-gray-900 dark:text-white">
-                          {draftTripIds.length}
-                        </strong>{' '}
-                        {draftTripIds.length === 1 ? 'producto seleccionado' : 'productos seleccionados'}
-                        {draftEstimatedTotal > 0 ? ` · ~$${draftEstimatedTotal.toLocaleString()}` : ''}
-                      </span>
-                      {draftTripIds.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setDraftTripIds([])}
-                          className="min-h-[34px] px-2.5 py-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 font-syne text-[10px] font-bold uppercase tracking-wider cursor-pointer"
-                        >
-                          Vaciar
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2.5 justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setShowTripBuilder(false)}
-                        className="cursor-pointer min-h-[48px] px-4 text-xs font-syne font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl transition-all"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveTripBuilder}
-                        className="cursor-pointer min-h-[48px] px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-syne text-xs font-bold uppercase tracking-wider rounded-2xl shadow-md transition-all flex items-center justify-center gap-1.5"
-                      >
-                        <HiOutlineClipboardList className="text-base" />
-                        <span>Guardar Lista ({draftTripIds.length})</span>
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              </div>
-            )}
-          </AnimatePresence>
+          <MandadoTripBuilderModal
+            isOpen={showTripBuilder}
+            pendingCatalogItems={pendingCatalogItems}
+            visibleBuilderItems={visibleBuilderItems}
+            pendingStoresSummary={pendingStoresSummary}
+            draftTripIds={draftTripIds}
+            draftSet={draftSet}
+            draftTripLabel={draftTripLabel}
+            builderSearch={builderSearch}
+            builderFilter={builderFilter}
+            allVisibleSelected={allVisibleSelected}
+            draftEstimatedTotal={draftEstimatedTotal}
+            onChangeLabel={setDraftTripLabel}
+            onChangeSearch={setBuilderSearch}
+            onChangeFilter={setBuilderFilter}
+            onToggleItem={toggleDraftTripId}
+            onToggleSelectAllVisible={toggleSelectAllVisibleInBuilder}
+            onClearDraft={() => setDraftTripIds([])}
+            onClose={() => setShowTripBuilder(false)}
+            onSave={handleSaveTripBuilder}
+            getItemQuantity={getItemQuantity}
+            getCleanStoreLocation={getCleanStoreLocation}
+          />
         </div>
       </AnimatePresence>
       <MandadoScannerModal

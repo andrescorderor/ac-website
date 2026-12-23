@@ -1,0 +1,32 @@
+name: Uanify Universal Quality & Security Gate
+
+on:
+  pull_request:
+    branches: [development, production]
+  push:
+    branches: [development, production]
+
+jobs:
+  secret-and-structure-audit:
+    name: Gate 1 · Higiene ICM y Cero Secretos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verificar archivos núcleo de arquitectura ICM
+        run: |
+          for f in AGENTS.md project.manifest.json flow/00_state/STATE.md; do
+            if [ ! -f "$f" ]; then
+              echo "Falta archivo estructural obligatorio: $f"
+              exit 1
+            fi
+          done
+
+      - name: Bloquear archivos sensibles o llaves accidentales en Git
+        run: |
+          FORBIDDEN=$(git ls-files | grep -E '(\.env($|\.(local|dev|prod|staging))|\.jks$|\.keystore$|\.p12$|\.mobileprovision$|service-account.*\.json$|google-services\.json$|GoogleService-Info\.plist$)' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "ERROR CRÍTICO DE SEGURIDAD — Archivos sensibles versionados:"
+            echo "$FORBIDDEN"
+            exit 1
+          fi

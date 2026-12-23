@@ -1,0 +1,12 @@
+---
+description: Catálogo raíz ICM y estándares universales de ingeniería Uanify
+globs:
+alwaysApply: true
+---
+
+# Uanify Core Architecture & Quality Gate
+
+1. Lee `AGENTS.md` como enrutador raíz, `project.manifest.json` para conocer las apps activas del proyecto y `flow/00_state/STATE.md` para el estado vivo.
+2. Carga bajo demanda la skill necesaria desde `.agents/skills/*/SKILL.md` antes de estructurar carpetas, diseñar UI/UX, tocar código móvil, escribir SQL/Auth/APIs o validar QA.
+3. Mantén la ventana de contexto limpia: persiste decisiones en `flow/00_state/DECISIONS_ADR.md` y progreso en `flow/00_state/STATE.md`.
+4. Cero secretos en código o Git; verificación obligatoria de `build`, `lint` y `typecheck`/`test` antes de cerrar cambios.

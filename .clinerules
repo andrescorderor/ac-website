@@ -1,0 +1,6 @@
+# Reglas del Proyecto (Cline / Roo) — Uanify Software Blueprint
+
+1. Lee siempre **`AGENTS.md`**, **`project.manifest.json`** y **`flow/00_state/STATE.md`** al iniciar para ubicarte en la topología y estado actual del proyecto.
+2. Antes de diseñar estructura, UI, flujos móviles, APIs/SQL o pruebas, abre la skill específica dentro de **`.agents/skills/`** indicada en `AGENTS.md`.
+3. Opera en ciclo **Plan → Implementar → Verificar (`build`/`lint`/`test`) → Persistir estado (`flow/00_state/STATE.md`)**.
+4. Prohibido subir secretos (`.env*`, `.jks`, `.p12`), ejecutar operaciones destructivas en BD o desplegar a producción sin confirmación explícita.

@@ -7,30 +7,79 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencias y paquetes
 node_modules
+node_modules/
+.pnp
+.pnp.js
+vendor/
+Pods/
+.dart_tool/
+.pub-cache/
+.pub/
+
+# Builds Web / Backend
 dist
+dist/
 dist-ssr
+.next/
+out/
+build/
+.turbo/
+.vercel/
+.netlify/
+coverage/
 *.local
 
-# Environment variables
+# Builds Mobile (Flutter / React Native / Android / iOS)
+**/android/.gradle/
+**/android/app/build/
+**/android/local.properties
+**/ios/Pods/
+**/ios/build/
+**/ios/.symlinks/
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+*.ipa
+*.apk
+*.aab
+*.dSYM.zip
+*.dSYM
+
+# Environment variables & Secretos (CRÍTICO — JAMÁS COMMITEAR)
 .env
+.env.*
+!.env.example
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
-.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+service-account*.json
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
 
-# Database backups (local & workflow generated)
+# Respaldos locales de BD, sesiones IA y caché TS
 backups/
 *.backup.json
+_contexto_migracion_*/
+.claude/settings.local.json
+*.tsbuildinfo

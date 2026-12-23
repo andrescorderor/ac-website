@@ -342,11 +342,32 @@
 }
 
 @media (max-width: 640px) {
+  #admin-workspace {
+    overflow-x: clip;
+  }
+  #admin-workspace .admin-page-header {
+    align-items: stretch;
+    margin-bottom: 16px;
+    gap: 12px;
+  }
+  #admin-workspace .admin-page-actions {
+    width: 100%;
+    gap: 6px;
+  }
+  #admin-workspace .admin-page-actions > button,
+  #admin-workspace .admin-page-actions > a {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
   #admin-workspace .admin-metric-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   #admin-workspace .admin-metric-item {
-    padding: 13px;
+    padding: 12px 13px;
+    gap: 5px;
+  }
+  #admin-workspace .admin-metric-value {
+    font-size: 20px;
   }
   #admin-workspace .admin-metric-item:nth-child(2) {
     border-right: 0;
@@ -357,9 +378,27 @@
   #admin-workspace .admin-filter-toolbar {
     align-items: stretch;
     flex-direction: column;
+    padding: 8px;
+    gap: 8px;
+  }
+  #admin-workspace .admin-filter-controls {
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  #admin-workspace .admin-filter-controls::-webkit-scrollbar {
+    display: none;
   }
   #admin-workspace .admin-result-count {
     padding-inline: 3px;
+  }
+  #admin-workspace .admin-kanban-grid {
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    grid-template-columns: repeat(5, minmax(84vw, 1fr));
+  }
+  #admin-workspace .admin-kanban-col {
+    scroll-snap-align: start;
   }
 }
 

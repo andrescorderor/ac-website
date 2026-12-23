@@ -45,7 +45,7 @@ function markdownToHtml(md: string): string {
     escaped = escaped.replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)/g,
       (_match, mdLabel, mdUrl, rawUrl) => {
-        const href = mdUrl || rawUrl;
+        const href = String(mdUrl || rawUrl).replace(/"/g, '&quot;');
         const label = mdLabel || rawUrl;
         return `<a href="${href}" target="_blank" rel="noreferrer" title="${href}">${label}</a>`;
       }
